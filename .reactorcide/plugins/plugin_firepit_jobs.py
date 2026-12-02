@@ -41,6 +41,7 @@ CONVENTIONAL_COMMIT = re.compile(
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RELEASE_MARKER_PREFIX = "<!-- firepit-release-source:"
 SECRET_NAMES = (
+    "VCSSTAR_GIT_TOKEN",
     "GITHUB_PAT",
     "REGISTRY_PASSWORD",
     "KUBECONFIG_CONTENT",
@@ -328,6 +329,7 @@ def _github_request(
     path: str,
     *,
     payload: Any | None = None,
+    allow_missing: bool = False,
 ) -> Any:
     token = _required("GITHUB_PAT")
     data = None if payload is None else json.dumps(payload).encode("utf-8")
@@ -347,6 +349,8 @@ def _github_request(
         with urllib.request.urlopen(request, timeout=120) as response:
             body = response.read()
     except urllib.error.HTTPError as error:
+        if allow_missing and error.code == 404:
+            return None
         raise RuntimeError(
             f"GitHub API request failed with status {error.code}: {method} {path}"
         ) from error
@@ -354,20 +358,27 @@ def _github_request(
 
 
 def _find_release(repository: str, tag: str) -> dict[str, Any] | None:
-    encoded_repository = urllib.parse.quote(repository, safe="/")
-    for page in range(1, 6):
-        releases = _github_request(
-            "GET",
-            f"/repos/{encoded_repository}/releases?per_page=100&page={page}",
-        )
-        if not isinstance(releases, list):
-            raise RuntimeError("GitHub returned an invalid release list")
-        for release in releases:
-            if release.get("tag_name") == tag:
-                return release
-        if len(releases) < 100:
-            break
-    return None
+    owner, repo_name = repository.split("/", 1)
+    # Newly created drafts can be absent from the REST release list.
+    query = """
+        query($owner: String!, $name: String!, $tag: String!) {
+            repository(owner: $owner, name: $name) {
+                release(tagName: $tag) { databaseId }
+            }
+        }
+    """
+    payload = {"query": query, "variables": {"owner": owner, "name": repo_name, "tag": tag}}
+    result = _github_request("POST", "/graphql", payload=payload)
+    if result.get("errors") or not isinstance(result.get("data", {}).get("repository"), dict):
+        raise RuntimeError("GitHub could not look up the release")
+    release = result["data"]["repository"]["release"]
+    if release is None:
+        return None
+    release_id = release["databaseId"]
+    release = _github_request("GET", f"/repos/{repository}/releases/{release_id}")
+    if release.get("id") != release_id or release.get("tag_name") != tag:
+        raise RuntimeError("GitHub returned a different release")
+    return release
 
 
 def _authorized_release(root: Path) -> dict[str, Any]:
@@ -381,41 +392,78 @@ def _authorized_release(root: Path) -> dict[str, Any]:
     return release
 
 
-def _git_push_environment(root: Path) -> dict[str, str]:
-    token = _required("GITHUB_PAT")
-    repository = _repository()
-    result = _run(("git", "remote", "get-url", "origin"), cwd=root, capture=True)
-    remote = urllib.parse.urlsplit(result.stdout.strip())
-    remote_repository = remote.path.strip("/").removesuffix(".git")
-    if (
-        remote.scheme != "https"
-        or remote.hostname != "github.com"
-        or remote.username is not None
-        or remote_repository.lower() != repository.lower()
-    ):
-        raise RuntimeError("The origin remote does not match REACTORCIDE_REPO")
+VCSSTAR_URL = "https://vcsstar.catalystsquad.com/catalystcommunity/firepit.git"
 
-    askpass = _tools_dir() / "firepit-git-askpass.py"
-    askpass.write_text(
-        "#!/usr/bin/env python3\n"
-        "import os, sys\n"
-        "prompt = sys.argv[1].lower() if len(sys.argv) > 1 else ''\n"
-        "name = 'FIREPIT_GIT_USERNAME' if 'username' in prompt "
-        "else 'FIREPIT_GIT_PASSWORD'\n"
-        "sys.stdout.write(os.environ[name] + '\\n')\n",
-        encoding="utf-8",
-    )
-    askpass.chmod(0o700)
+
+def _git_push_environment(root: Path) -> dict[str, str]:
+    """Build an environment that lets Git authenticate without exposing a token."""
+    for flags in ([], ["--push"]):
+        result = _run(
+            ["git", "remote", "get-url", *flags, "--all", "origin"],
+            cwd=root, capture=True,
+        )
+        if result.stdout.splitlines() != [VCSSTAR_URL]:
+            raise RuntimeError("The release requires the firepit VCSStar origin")
+    if _required("REACTORCIDE_CI_SOURCE_URL") != VCSSTAR_URL:
+        raise RuntimeError("The trusted CI checkout must use firepit on VCSStar")
+    sha = _source_sha(root)
+    main = _run(["git", "ls-remote", "--refs", "origin", "refs/heads/main"],
+                cwd=root, capture=True)
+    if sha != _required("REACTORCIDE_SHA") or main.stdout.split() != [sha, "refs/heads/main"]:
+        raise RuntimeError("The release checkout must match the evaluated VCSStar main commit")
+
     environment = _go_environment()
-    environment.update(
-        {
-            "GIT_ASKPASS": str(askpass),
-            "GIT_TERMINAL_PROMPT": "0",
-            "FIREPIT_GIT_USERNAME": "x-access-token",
-            "FIREPIT_GIT_PASSWORD": token,
-        }
-    )
+    environment.pop("GITHUB_PAT", None)
+    environment["VCSSTAR_GIT_TOKEN"] = _required("VCSSTAR_GIT_TOKEN")
+    scoped = f"credential.{VCSSTAR_URL}"
+    settings = [
+        ("credential.helper", ""),
+        ("credential.useHttpPath", "true"),
+        (f"{scoped}.helper",
+         """!f() { if test "$1" = get; then printf 'username=git\\npassword=%s\\n' "$VCSSTAR_GIT_TOKEN"; fi; }; f"""),
+        ("http.followRedirects", "false"),
+    ]
+    environment["GIT_CONFIG_COUNT"] = str(len(settings))
+    for index, (key, value) in enumerate(settings):
+        environment[f"GIT_CONFIG_KEY_{index}"] = key
+        environment[f"GIT_CONFIG_VALUE_{index}"] = value
+    environment["GIT_TERMINAL_PROMPT"] = "0"
     return environment
+
+
+def _wait_for_github_tag(repository: str, tag: str) -> None:
+    ref = f"refs/tags/{tag}"
+    def read(host: str) -> list[str]:
+        return subprocess.check_output(
+            ["git", "ls-remote", "--refs", f"https://{host}/{repository}.git", ref],
+            text=True,
+        ).split()
+    native = read("vcsstar.catalystsquad.com")
+    if len(native) != 2 or native[1] != ref:
+        raise RuntimeError(f"Missing VCSStar tag {tag}")
+    deadline = time.monotonic() + 45 * 60
+    while True:
+        github = read("github.com")
+        if github == native:
+            return
+        if github or time.monotonic() >= deadline:
+            raise RuntimeError(f"GitHub does not have {tag} at the VCSStar commit")
+        time.sleep(15)
+
+
+
+def _wait_for_github_commit(repository: str, source_sha: str) -> None:
+    path = f"/repos/{repository}/git/commits/{source_sha}"
+    deadline = time.monotonic() + 45 * 60
+    while True:
+        commit = _github_request("GET", path, allow_missing=True)
+        if commit is not None:
+            if commit.get("sha") != source_sha:
+                raise RuntimeError("GitHub returned a different release commit")
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"GitHub has not mirrored release commit {source_sha}")
+        time.sleep(30)
 
 
 def _create_draft(
@@ -431,6 +479,7 @@ def _create_draft(
             raise RuntimeError(f"An unrelated draft release uses {plan['tag']}")
         log_stdout(f"Reuse draft release {plan['tag']}")
         return existing
+    _wait_for_github_commit(repository, source_sha)
     notes = plan["notes"] or "Released by Reactorcide CI."
     encoded_repository = urllib.parse.quote(repository, safe="/")
     release = _github_request(
@@ -472,7 +521,7 @@ def _update_version_files(root: Path, version: str) -> None:
 def _tag_release(root: Path) -> None:
     repository = _repository()
     _run(
-        ("git", "fetch", "--tags", "--force", f"https://github.com/{repository}.git"),
+        ("git", "fetch", "--tags", "--force", VCSSTAR_URL),
         cwd=root,
     )
     plan = _release_plan(_semver_tags(root, dry_run=True))
@@ -552,6 +601,7 @@ def _prepare_release(root: Path) -> None:
 
 
 def _publish_release(root: Path) -> None:
+    _wait_for_github_tag(_repository(), _release_tag())
     release = _authorized_release(root)
     if release.get("draft"):
         repository = urllib.parse.quote(_repository(), safe="/")

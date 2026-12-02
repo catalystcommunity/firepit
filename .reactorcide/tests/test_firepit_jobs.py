@@ -110,6 +110,42 @@ class CommandTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_find_draft_by_id(self) -> None:
+        tag = "package/v1.0.0"
+        result = {"data": {"repository": {"release": {"databaseId": 123}}}}
+        draft = {"id": 123, "tag_name": tag, "draft": True}
+        with mock.patch.object(PLUGIN, "_github_request", side_effect=[result, draft]) as request:
+            self.assertEqual(PLUGIN._find_release("example/repo", tag), draft)
+        self.assertTrue(request.call_args.args[1].endswith("/repos/example/repo/releases/123"))
+
+    def test_release_lookup_error_does_not_authorize_draft_creation(self) -> None:
+        tag = "package/v1.0.0"
+        with (
+            mock.patch.object(PLUGIN, "_github_request", return_value={"errors": [{}], "data": None}),
+            self.assertRaisesRegex(RuntimeError, "could not look up the release"),
+        ):
+            PLUGIN._find_release("example/repo", tag)
+
+    def test_create_draft_waits_for_the_mirrored_commit(self) -> None:
+        sha = "1" * 40
+        with (
+            mock.patch.object(PLUGIN, "_find_release", return_value=None),
+            mock.patch.object(PLUGIN, "_github_request", side_effect=[None, {"sha": sha}, {"draft": True}]) as request,
+            mock.patch.object(PLUGIN.time, "sleep") as sleep,
+        ):
+            result = PLUGIN._create_draft("example/repo", sha, {"tag": "v1.0.0", "notes": ""})
+        self.assertTrue(result["draft"])
+        sleep.assert_called_once_with(30)
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["GET", "GET", "POST"])
+        self.assertEqual(request.call_args.kwargs["payload"]["target_commitish"], sha)
+
+    def test_draft_rejects_another_commit(self) -> None:
+        with (
+            mock.patch.object(PLUGIN, "_github_request", return_value={"sha": "2" * 40}),
+            self.assertRaisesRegex(RuntimeError, "different release commit"),
+        ):
+            PLUGIN._wait_for_github_commit("example/repo", "1" * 40)
+
     def test_release_plan_accepts_a_version_tag(self) -> None:
         plan = PLUGIN._release_plan(
             {
