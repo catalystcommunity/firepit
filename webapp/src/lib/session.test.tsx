@@ -87,6 +87,24 @@ describe("SessionProvider", () => {
     expect(window.location.href).toContain("/auth/callback?mock_domain=example.com");
   });
 
+  it("login() posts the signed request to the IDP as a form field", async () => {
+    whoami.mockImplementation(unauthenticated);
+    beginLogin.mockResolvedValue({ redirectUrl: "https://idp.example/auth/authorize", signedRequest: "signed-blob" });
+    const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
+    const getSession = renderSession();
+    await waitFor(() => expect(getSession().loading()).toBe(false));
+
+    await getSession().login("example.com");
+
+    expect(submit).toHaveBeenCalledOnce();
+    const form = submit.mock.contexts[0] as HTMLFormElement;
+    expect(form.method).toBe("post");
+    expect(form.action).toBe("https://idp.example/auth/authorize");
+    expect(Object.fromEntries(new FormData(form))).toEqual({ signed_request: "signed-blob" });
+    form.remove();
+    submit.mockRestore();
+  });
+
   it("refresh() after a successful whoami transitions logged-out -> logged-in", async () => {
     whoami.mockImplementationOnce(unauthenticated);
     const getSession = renderSession();

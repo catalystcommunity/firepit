@@ -68,7 +68,7 @@ func (s *Store) LookupSession(ctx context.Context, tokenHash string) (*Session, 
 // use that to exercise LookupSession's expiry handling without waiting.
 // Returns the inserted row AND the raw token; the row's own TokenHash field
 // is the only place the raw token can no longer be recovered from, so the
-// caller (GET /auth/callback) must capture the returned raw token
+// caller (POST /auth/callback) must capture the returned raw token
 // immediately to place in the session cookie.
 func (s *Store) CreateSession(ctx context.Context, userID string, ttl time.Duration) (sess *Session, rawToken string, err error) {
 	if ttl == 0 {

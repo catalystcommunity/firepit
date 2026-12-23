@@ -1,20 +1,24 @@
 package linkkeys
 
 import (
-	"crypto/ed25519"
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/hex"
+	"errors"
 	"math/big"
 	"net"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
+	rpapi "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go/generated"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/fxamacker/cbor/v2"
 
 	"github.com/catalystcommunity/firepit/api/internal/transport"
@@ -56,93 +60,46 @@ func TestEnsurePort(t *testing.T) {
 	}
 }
 
-// TestSPKIFingerprint asserts our fingerprint matches linkkeys' scheme:
-// lowercase hex of SHA-256 over the raw Ed25519 public key bytes (which for
-// Ed25519 equal the SubjectPublicKey bit-string contents).
-func TestSPKIFingerprint(t *testing.T) {
-	t.Parallel()
-	pub, _, cert := newTestCert(t)
-	want := sha256.Sum256(pub)
-	got, err := spkiFingerprint(cert)
-	if err != nil {
-		t.Fatalf("spkiFingerprint: %v", err)
-	}
-	if got != hex.EncodeToString(want[:]) {
-		t.Fatalf("spkiFingerprint = %s, want %s", got, hex.EncodeToString(want[:]))
-	}
-}
+const testDomain = "rp.example"
 
 func TestTCPClient_SignRequest_RoundTrip(t *testing.T) {
 	t.Parallel()
-	recvd := make(chan *transport.RpcRequest, 1)
-	_, tlsCert, cert := newTestCert(t)
-	handler := func(req *transport.RpcRequest) transport.HandlerOutcome {
-		recvd <- req
-		if req.Service != rpService || req.Op != opSignRequest {
+	srv := startFakeRP(t, func(req *transport.RpcRequest) transport.HandlerOutcome {
+		if req.Service != "Rp" || req.Op != "sign-request" {
 			return transport.Transport(transport.StatusUnknownServiceOrOp, "bad route")
 		}
 		if req.Auth == nil || *req.Auth != "secret-key" {
 			return transport.Transport(transport.StatusUnauthenticated, "bad auth")
 		}
-		var in struct {
-			CallbackURL string `cbor:"callback_url"`
-			Nonce       string `cbor:"nonce"`
-		}
+		var in map[string]any
 		if err := cbor.Unmarshal(req.Payload, &in); err != nil {
 			return transport.Transport(transport.StatusInternal, err.Error())
 		}
 		// The RP gets the application from the API key.
-		var raw map[string]any
-		if err := cbor.Unmarshal(req.Payload, &raw); err != nil {
-			return transport.Transport(transport.StatusInternal, err.Error())
-		}
-		if _, ok := raw["application_id"]; ok {
+		if _, ok := in["application_id"]; ok {
 			return transport.Transport(transport.StatusInternal, "sign-request contained the obsolete application_id")
 		}
-		b, _ := cbor.Marshal(map[string]string{"signed_request": "signed:" + in.CallbackURL + ":" + in.Nonce})
+		b, _ := cbor.Marshal(map[string]string{"signed_request": "signed:" + in["callback_url"].(string) + ":" + in["nonce"].(string)})
 		return transport.Reply("RpSignResponse", b)
-	}
-	addr := startTestRPCServer(t, tlsCert, handler)
-
-	// Pin against the server cert's real fingerprint to exercise VerifyConnection.
-	fp, err := spkiFingerprint(cert)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := NewTCPClient(TCPConfig{Addr: addr, Fingerprints: []string{fp}, APIKey: "secret-key"})
-	if err != nil {
-		t.Fatalf("NewTCPClient: %v", err)
-	}
-
-	got, err := c.SignRequest("https://app/callback", "nonce-123")
+	})
+	got, err := srv.client(t).SignRequest("https://app/callback", "nonce-123")
 	if err != nil {
 		t.Fatalf("SignRequest: %v", err)
 	}
 	if want := "signed:https://app/callback:nonce-123"; got != want {
 		t.Fatalf("SignRequest = %q, want %q", got, want)
 	}
-	req := <-recvd
-	if req.Service != "Rp" || req.Op != "sign-request" {
-		t.Fatalf("envelope routed to %s/%s, want Rp/sign-request", req.Service, req.Op)
-	}
 }
 
 func TestTCPClient_SignRequest_RejectsErrorAndUnknownVariant(t *testing.T) {
+	t.Parallel()
 	for _, variant := range []string{"RpError", "RpDecryptResponse"} {
 		t.Run(variant, func(t *testing.T) {
-			_, cert, _ := newTestCert(t)
-			addr := startTestRPCServer(t, cert, func(*transport.RpcRequest) transport.HandlerOutcome {
-				payload, err := cbor.Marshal(map[string]any{"code": 2, "message": "application mismatch"})
-				if err != nil {
-					return transport.Transport(transport.StatusInternal, err.Error())
-				}
+			srv := startFakeRP(t, func(*transport.RpcRequest) transport.HandlerOutcome {
+				payload, _ := cbor.Marshal(map[string]any{"code": 2, "message": "application mismatch"})
 				return transport.Reply(variant, payload)
 			})
-			c, err := NewTCPClient(TCPConfig{Addr: addr, Insecure: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = c.SignRequest("https://app/callback", "n")
+			_, err := srv.client(t).SignRequest("https://app/callback", "n")
 			if err == nil {
 				t.Fatalf("accepted %s", variant)
 			}
@@ -153,168 +110,262 @@ func TestTCPClient_SignRequest_RejectsErrorAndUnknownVariant(t *testing.T) {
 	}
 }
 
-func TestTCPClient_VerifyAssertion_RoundTrip(t *testing.T) {
+func TestTCPClient_VerifyAssertion(t *testing.T) {
 	t.Parallel()
-	_, tlsCert, _ := newTestCert(t)
-	handler := func(req *transport.RpcRequest) transport.HandlerOutcome {
-		var in struct {
-			SignedAssertion string `cbor:"signed_assertion"`
-			ExpectedDomain  string `cbor:"expected_domain"`
-		}
-		_ = cbor.Unmarshal(req.Payload, &in)
-		b, _ := cbor.Marshal(map[string]any{
-			"verified": true,
-			"assertion": map[string]any{
-				"user_id":           "u1",
-				"domain":            in.ExpectedDomain,
-				"audience":          "rp.example",
-				"nonce":             "n1",
-				"issued_at":         cbor.Tag{Number: 0, Content: "2026-01-01T00:00:00Z"},
-				"expires_at":        cbor.Tag{Number: 0, Content: "2026-01-01T00:10:00Z"},
-				"authorized_claims": []string{"email"}, // unknown to Assertion; must be ignored
-				"display_name":      "Ada",
-			},
+	for _, verified := range []bool{true, false} {
+		srv := startFakeRP(t, func(req *transport.RpcRequest) transport.HandlerOutcome {
+			in, err := rpapi.DecodeRpVerifyRequest(req.Payload)
+			if err != nil {
+				return transport.Transport(transport.StatusInternal, err.Error())
+			}
+			name := "Ada"
+			b, err := rpapi.EncodeRpVerifyResponse(rpapi.RpVerifyResponse{
+				Verified: verified,
+				Assertion: rpapi.IdentityAssertion{
+					UserId: "u1", Domain: in.ExpectedDomain, Audience: testDomain, Nonce: "n1",
+					IssuedAt:         time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+					ExpiresAt:        time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC),
+					AuthorizedClaims: []string{"email"},
+					DisplayName:      &name,
+				},
+			})
+			if err != nil {
+				return transport.Transport(transport.StatusInternal, err.Error())
+			}
+			return transport.Reply("RpVerifyResponse", b)
 		})
-		return transport.Reply("RpVerifyResponse", b)
-	}
-	addr := startTestRPCServer(t, tlsCert, handler)
-	c, err := NewTCPClient(TCPConfig{Addr: addr, Insecure: true, APIKey: "k"})
-	if err != nil {
-		t.Fatalf("NewTCPClient: %v", err)
-	}
-	a, err := c.VerifyAssertion("signed-blob", "idp.example")
-	if err != nil {
-		t.Fatalf("VerifyAssertion: %v", err)
-	}
-	if a.UserID != "u1" || a.Domain != "idp.example" || a.DisplayName != "Ada" || a.ExpiresAt != "2026-01-01T00:10:00Z" {
-		t.Fatalf("assertion decoded wrong: %+v", a)
-	}
-}
-
-func TestTCPClient_VerifyAssertion_RejectedWhenUnverified(t *testing.T) {
-	t.Parallel()
-	_, tlsCert, _ := newTestCert(t)
-	handler := func(req *transport.RpcRequest) transport.HandlerOutcome {
-		b, _ := cbor.Marshal(map[string]any{"verified": false, "assertion": map[string]any{}})
-		return transport.Reply("RpVerifyResponse", b)
-	}
-	addr := startTestRPCServer(t, tlsCert, handler)
-	c, _ := NewTCPClient(TCPConfig{Addr: addr, Insecure: true})
-	if _, err := c.VerifyAssertion("x", "y"); err == nil {
-		t.Fatal("expected error when verified=false, got nil")
+		a, err := srv.client(t).VerifyAssertion("signed-blob", "idp.example")
+		if !verified {
+			if err == nil {
+				t.Fatal("expected error when verified=false, got nil")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("VerifyAssertion: %v", err)
+		}
+		want := &Assertion{
+			UserID: "u1", Domain: "idp.example", Audience: testDomain, Nonce: "n1",
+			IssuedAt: "2026-01-01T00:00:00Z", ExpiresAt: "2026-01-01T00:10:00Z",
+			DisplayName: "Ada", AuthorizedClaims: []string{"email"},
+		}
+		if !reflect.DeepEqual(a, want) {
+			t.Fatalf("assertion = %+v, want %+v", a, want)
+		}
 	}
 }
 
 func TestTCPClient_FetchUserInfo_RoundTrip(t *testing.T) {
 	t.Parallel()
-	_, tlsCert, _ := newTestCert(t)
-	handler := func(req *transport.RpcRequest) transport.HandlerOutcome {
-		if req.Op != opUserInfo {
-			return transport.Transport(transport.StatusUnknownServiceOrOp, "bad op")
-		}
-		var in struct {
-			Token   string `cbor:"token"`
-			APIBase string `cbor:"api_base"`
-			Domain  string `cbor:"domain"`
-		}
-		_ = cbor.Unmarshal(req.Payload, &in)
-		if in.APIBase != "https://idp.example" || in.Domain != "idp.example" {
+	srv := startFakeRP(t, func(req *transport.RpcRequest) transport.HandlerOutcome {
+		in, err := rpapi.DecodeRpUserInfoRequest(req.Payload)
+		if err != nil || in.Token != "tok" || in.ApiBase != "https://idp.example" || in.Domain != testDomain {
 			return transport.Transport(transport.StatusInternal, "unexpected request fields")
 		}
-		b, _ := cbor.Marshal(map[string]any{
-			"user_id":      "u1",
-			"domain":       "idp.example",
-			"display_name": "Ada Lovelace",
-			"claims": []map[string]any{
-				{"claim_id": "c1", "claim_type": "email", "claim_value": []byte("ada@example.com")},
-			},
+		b, err := rpapi.EncodeUserInfo(rpapi.UserInfo{
+			UserId: "u1", Domain: testDomain, DisplayName: "Ada Lovelace",
+			Claims: []rpapi.Claim{{ClaimId: "c1", UserId: "u1", ClaimType: "email", ClaimValue: []byte("ada@example.com")}},
 		})
+		if err != nil {
+			return transport.Transport(transport.StatusInternal, err.Error())
+		}
 		return transport.Reply("UserInfo", b)
-	}
-	addr := startTestRPCServer(t, tlsCert, handler)
-	c, _ := NewTCPClient(TCPConfig{Addr: addr, Insecure: true, APIBase: "https://idp.example", Domain: "idp.example"})
-
-	info, err := c.FetchUserInfo("tok", "") // empty domain falls back to client domain
+	})
+	info, err := srv.client(t).FetchUserInfo("tok", "") // empty domain falls back to client domain
 	if err != nil {
 		t.Fatalf("FetchUserInfo: %v", err)
 	}
-	if info.DisplayName != "Ada Lovelace" {
-		t.Fatalf("display name = %q", info.DisplayName)
-	}
-	if len(info.Claims) != 1 || info.Claims[0].ClaimType != "email" || string(info.Claims[0].ClaimValue) != "ada@example.com" {
-		t.Fatalf("claims decoded wrong: %+v", info.Claims)
+	if info.DisplayName != "Ada Lovelace" || info.ClaimValues()["email"] != "ada@example.com" {
+		t.Fatalf("user info decoded wrong: %+v", info)
 	}
 }
 
-func TestTCPClient_FingerprintMismatchFails(t *testing.T) {
+// A server that cannot prove a pinned domain key must never see the API key.
+func TestTCPClient_RefusesUnprovenServer(t *testing.T) {
 	t.Parallel()
-	_, tlsCert, _ := newTestCert(t)
-	handler := func(*transport.RpcRequest) transport.HandlerOutcome {
+	otherPub, _, err := mldsa65.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*fakeRP, *TCPConfig){
+		"unpinned key": func(_ *fakeRP, cfg *TCPConfig) {
+			cfg.Fingerprints = []string{regularrp.Fingerprint(otherPub.Bytes())}
+		},
+		"other domain": func(_ *fakeRP, cfg *TCPConfig) { cfg.Domain = "other.example" },
+		"relayed proof": func(srv *fakeRP, _ *TCPConfig) {
+			srv.exporter = bytes.Repeat([]byte{1}, regularrp.ChannelBindingExporterLen)
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := startFakeRP(t, func(*transport.RpcRequest) transport.HandlerOutcome {
+				b, _ := cbor.Marshal(map[string]string{"signed_request": "x"})
+				return transport.Reply("RpSignResponse", b)
+			})
+			cfg := srv.config()
+			change(srv, &cfg)
+			c, err := NewTCPClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.SignRequest("cb", "n")
+			var refused *regularrp.ChannelBindingError
+			if !errors.As(err, &refused) {
+				t.Fatalf("err = %v, want a ChannelBindingError", err)
+			}
+			if n := srv.requests.Load(); n != 0 {
+				t.Fatalf("sent %d requests to an unproven server", n)
+			}
+		})
+	}
+}
+
+// A long-lived client must follow a key rotation in DNS without a restart.
+func TestTCPClient_DiscoversFromDNSOnEachCall(t *testing.T) {
+	t.Parallel()
+	srv := startFakeRP(t, func(*transport.RpcRequest) transport.HandlerOutcome {
 		b, _ := cbor.Marshal(map[string]string{"signed_request": "x"})
 		return transport.Reply("RpSignResponse", b)
+	})
+	c, err := NewTCPClient(TCPConfig{Domain: testDomain, APIKey: "secret-key"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	addr := startTestRPCServer(t, tlsCert, handler)
-	// Pin a bogus fingerprint; the TLS handshake must fail.
-	c, _ := NewTCPClient(TCPConfig{Addr: addr, Fingerprints: []string{"00" + hex.EncodeToString(make([]byte, 31))}})
+	published := "00"
+	c.lookupTXT = func(name string) ([]string, error) {
+		switch name {
+		case "_linkkeys_apis." + testDomain:
+			return []string{"v=lk1 tcp=" + srv.addr}, nil
+		case "_linkkeys." + testDomain:
+			return []string{"unrelated", "v=lk1 fp=" + published}, nil
+		}
+		return nil, errors.New("unexpected lookup " + name)
+	}
 	if _, err := c.SignRequest("cb", "n"); err == nil {
-		t.Fatal("expected handshake failure on fingerprint mismatch, got nil")
+		t.Fatal("accepted a key that DNS does not publish")
+	}
+	published = "00 fp=" + srv.fingerprint()
+	if _, err := c.SignRequest("cb", "n"); err != nil {
+		t.Fatalf("after the DNS change: %v", err)
 	}
 }
 
-// --- test helpers ---
-
-// newTestCert returns a self-signed Ed25519 leaf and parsed cert for pinning.
-func newTestCert(t *testing.T) (ed25519.PublicKey, tls.Certificate, *x509.Certificate) {
-	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
+func TestNewTCPClient_RequiresDomainForDiscovery(t *testing.T) {
+	t.Parallel()
+	for _, cfg := range []TCPConfig{{}, {Addr: "rp.example"}, {Fingerprints: []string{"00"}}} {
+		if _, err := NewTCPClient(cfg); err == nil {
+			t.Errorf("NewTCPClient(%+v) succeeded", cfg)
+		}
 	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "linkkeys-test"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		DNSNames:     []string{"localhost", "127.0.0.1"},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pub, tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv}, cert
 }
 
-// startTestRPCServer runs a TLS listener that serves CSIL-RPC frames via the
-// same transport package the real linkkeys server uses, dispatching each
-// request through handler. Returns the dial address.
-func startTestRPCServer(t *testing.T, tlsCert tls.Certificate, handler func(*transport.RpcRequest) transport.HandlerOutcome) string {
+// --- fake RP ---
+
+// fakeRP is a TLS CSIL-RPC server with a throwaway certificate and an
+// ML-DSA-65 domain key, like a real linkkeys TCP endpoint.
+type fakeRP struct {
+	addr     string
+	pub      *mldsa65.PublicKey
+	priv     *mldsa65.PrivateKey
+	exporter []byte // when set, signed instead of the session's own exporter
+	requests atomic.Int64
+}
+
+func (s *fakeRP) fingerprint() string { return regularrp.Fingerprint(s.pub.Bytes()) }
+
+func (s *fakeRP) config() TCPConfig {
+	return TCPConfig{Domain: testDomain, APIBase: "https://idp.example", APIKey: "secret-key", Addr: s.addr, Fingerprints: []string{s.fingerprint()}}
+}
+
+func (s *fakeRP) client(t *testing.T) *TCPClient {
 	t.Helper()
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{tlsCert}})
+	c, err := NewTCPClient(s.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func startFakeRP(t *testing.T, handler func(*transport.RpcRequest) transport.HandlerOutcome) *fakeRP {
+	t.Helper()
+	pub, priv, err := mldsa65.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &certKey.PublicKey, certKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: certKey}},
+		MinVersion:   tls.VersionTLS13,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
+	s := &fakeRP{addr: ln.Addr().String(), pub: pub, priv: priv}
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go func(conn net.Conn) {
-				defer conn.Close()
-				srv := transport.NewRpcServer(transport.NewStreamCarrier(conn))
-				for {
-					served, err := srv.ServeOne(handler)
-					if err != nil || !served {
-						return
-					}
-				}
-			}(conn)
+			go s.serve(conn.(*tls.Conn), handler)
 		}
 	}()
-	return ln.Addr().String()
+	return s
+}
+
+func (s *fakeRP) serve(conn *tls.Conn, handler func(*transport.RpcRequest) transport.HandlerOutcome) {
+	defer conn.Close()
+	if err := conn.Handshake(); err != nil {
+		return
+	}
+	bound := false
+	srv := transport.NewRpcServer(transport.NewStreamCarrier(net.Conn(conn)))
+	for {
+		served, err := srv.ServeOne(func(req *transport.RpcRequest) transport.HandlerOutcome {
+			if !bound {
+				bound = true
+				return s.bind(conn, req)
+			}
+			s.requests.Add(1)
+			return handler(req)
+		})
+		if err != nil || !served {
+			return
+		}
+	}
+}
+
+func (s *fakeRP) bind(conn *tls.Conn, req *transport.RpcRequest) transport.HandlerOutcome {
+	if req.Service != "Handshake" || req.Op != "bind" || req.Auth != nil {
+		return transport.Transport(transport.StatusInternal, "the first frame must be an unauthenticated Handshake/bind")
+	}
+	exporter := s.exporter
+	if exporter == nil {
+		state := conn.ConnectionState()
+		var err error
+		if exporter, err = state.ExportKeyingMaterial(regularrp.ChannelBindingExporterLabel, nil, regularrp.ChannelBindingExporterLen); err != nil {
+			return transport.Transport(transport.StatusInternal, err.Error())
+		}
+	}
+	sig := make([]byte, mldsa65.SignatureSize)
+	role := rpapi.ChannelBindingRoleServer
+	if err := mldsa65.SignTo(s.priv, regularrp.BindingPayload(testDomain, role, exporter), nil, true, sig); err != nil {
+		return transport.Transport(transport.StatusInternal, err.Error())
+	}
+	b, err := rpapi.EncodeChannelBindResponse(rpapi.ChannelBindResponse{ServerProof: rpapi.ChannelBindingProof{
+		Domain: testDomain, Role: role, Algorithm: regularrp.AlgorithmMlDsa65, PublicKey: s.pub.Bytes(), Signature: sig,
+	}})
+	if err != nil {
+		return transport.Transport(transport.StatusInternal, err.Error())
+	}
+	return transport.Reply("ChannelBindResponse", b)
 }

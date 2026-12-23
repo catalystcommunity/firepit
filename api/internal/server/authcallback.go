@@ -4,18 +4,24 @@ import (
 	"errors"
 	"net/http"
 
+	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/catalystcommunity/firepit/api/internal/csilservices"
 )
 
-// handleAuthCallback implements GET /auth/callback (PLANDOC.md §3, §5) — the
+// handleAuthCallback implements /auth/callback (PLANDOC.md §3, §5) — the
 // one step of the linkkeys login flow that can't be a CSIL-RPC op: the IDP
-// can only redirect a browser to a plain GET URL, never POST a CSIL-RPC
-// envelope. Everything else (decrypt-token -> verify-assertion -> best-effort
+// sends the browser here with a form POST (post-quantum tokens are too large
+// for a URL), never a CSIL-RPC envelope. An IDP from before the post-quantum
+// release still uses a GET query; the SDK accepts both for now.
+//
+// The POST is cross-site, so it carries no SameSite=Lax cookie. This handler
+// needs none: the login nonce is inside the assertion.
+// Everything else (decrypt-token -> verify-assertion -> best-effort
 // userinfo-fetch -> upsert users row -> mint a session) is
 // csilservices.CompleteLogin — this handler is deliberately thin: extract the
-// query param, call it, translate the result into a Set-Cookie + redirect or
+// token, call it, translate the result into a Set-Cookie + redirect or
 // an HTTP error.
 //
 // This is registered directly on Server.Handler()'s mux (server.go) as the
@@ -23,9 +29,10 @@ import (
 // the login flow lives in the two files this package/task owns
 // (csilservices/auth.go, this file).
 func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
-	encryptedToken := r.URL.Query().Get("encrypted_token")
-	if encryptedToken == "" {
-		http.Error(w, "missing encrypted_token", http.StatusBadRequest)
+	encryptedToken, err := regularrp.CallbackEncryptedToken(r)
+	if err != nil {
+		log.WithError(err).Info("auth callback: bad request")
+		http.Error(w, "missing or malformed encrypted_token", http.StatusBadRequest)
 		return
 	}
 
@@ -58,7 +65,7 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if redirectTo == "" {
 		redirectTo = "/"
 	}
-	http.Redirect(w, r, redirectTo, http.StatusFound)
+	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
 // authCallbackErrorResponse maps a CompleteLogin failure to an HTTP status +

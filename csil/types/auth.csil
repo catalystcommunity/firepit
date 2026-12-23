@@ -2,8 +2,8 @@
 ;;
 ;; Flow: SPA calls begin-login with the linkkeys domain the user is
 ;; authenticating with. The server signs a self-verifying nonce and returns
-;; the IDP URL for the SPA to open. The IDP redirects back to the HTTP-native
-;; (non-CSIL) `GET /auth/callback` route, which decrypts/verifies the
+;; the IDP URL and form field for the SPA to submit. The IDP sends the browser
+;; back to the HTTP-native (non-CSIL) `POST /auth/callback` route, which decrypts/verifies the
 ;; assertion, upserts the `users` row, and mints firepit's own session
 ;; cookie — whoami then reflects that cookie's identity.
 
@@ -28,11 +28,16 @@ BeginLoginRequest = {
     domain: text .size (1..253)
 }
 
-;;; Where the SPA should navigate the browser to continue the login flow.
-;;; The signed request in this URL contains the self-verifying nonce.
+;;; Where the SPA should send the browser to continue the login flow.
 BeginLoginResponse = {
     ;;; Absolute URL of the identity provider's login page.
-    redirect_url: text
+    redirect_url: text,
+
+    ;;; The signed request, which contains the self-verifying nonce. When
+    ;;; present, send the browser to redirect_url with a form POST that has
+    ;;; this value in the `signed_request` field: it is too large for a URL.
+    ;;; When absent, navigate to redirect_url.
+    ? signed_request: text
 }
 
 ;;; The caller's own profile, as returned by whoami. Every field is

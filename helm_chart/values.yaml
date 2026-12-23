@@ -36,7 +36,7 @@ image:
   linkkeysRp:
     repository: containers.catalystsquad.com/public/catalystcommunity/linkkeys
     pullPolicy: IfNotPresent
-    tag: "0.16.11"
+    tag: "0.17.0"
 
 # Pulled from containers.catalystsquad.com — a private registry, so a
 # regcred-style docker-registry Secret is required in the release
@@ -88,7 +88,7 @@ api:
   migrateOnBoot: true
   postLoginRedirectUrl: "/"
   # Full https://.../auth/callback URL the linkkeys IDP redirects back to
-  # after authentication (GET /auth/callback — see
+  # after authentication (POST /auth/callback — see
   # api/internal/server/authcallback.go). Required for login to work.
   appCallbackUrl: ""
   # HMAC secret for the self-verifying login nonce
@@ -115,8 +115,10 @@ linkkeys:
   idpUrl: ""
   transport: "tcp" # Use "http" only with a legacy JSON PKI adapter.
   tcpAddr: ""
+  # Comma-separated domain signing key fingerprints. Leave blank to read the
+  # `fp=` values of the domain's _linkkeys TXT record on each login, so a
+  # domain key rotation needs no change here.
   tcpFingerprints: ""
-  tcpAllowInsecure: false
   pki:
     # RP sign-request/decrypt-token/verify-assertion/userinfo endpoint.
     # Leave blank when linkkeysRp.enabled is true to use this chart's own

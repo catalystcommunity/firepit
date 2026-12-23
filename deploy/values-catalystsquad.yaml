@@ -38,13 +38,13 @@ linkkeys:
   # arrangement longhouse-catalystsquad uses. It already holds the
   # DNS-published catalystsquad.com domain key, so firepit must NOT boot
   # its own RP claiming that domain identity (linkkeysRp.enabled: false
-  # below); it talks to the existing instance over CSIL-RPC/TCP with
-  # pinned SPKI fingerprints, mirroring longhouse's config verbatim.
+  # below); it talks to the existing instance over CSIL-RPC/TCP. The
+  # server proves a catalystsquad.com domain key. tcpFingerprints is not set,
+  # so firepit reads the accepted keys from DNS and follows key rotations.
   idpDomain: "catalystsquad.com"
   idpUrl: "https://linkkeys.catalystsquad.com"
   transport: "tcp"
   tcpAddr: "linkkeys-catalystsquad.linkkeys-catalystsquad.svc.cluster.local:4987"
-  tcpFingerprints: "c20dadc7bea8ecf47c2d2f43ff78004c5bad28d5f56874c142ddd76c888aaf06,50d7df1ea0298a90d38ed5d7c366172944d7bbed56d9fbd3e9a6e23e39ed7360,63a01719e9df06d7f33b206d301382c610703fc72dd0b54ed11e15faea3c3b80"
   pki:
     url: "http://linkkeys.catalystsquad.com"
 

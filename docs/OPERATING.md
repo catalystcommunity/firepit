@@ -34,8 +34,7 @@ the ones marked **required**.
 | `FIREPIT_LINKKEYS_PKI_API_KEY` | `""` | **Required** — see §4 below for how this is minted. |
 | `FIREPIT_LINKKEYS_PKI_ALLOW_INVALID_CERTS` | `false` | Dev-only escape hatch for a self-signed RP. |
 | `FIREPIT_LINKKEYS_TCP_ADDR` | `""` | **Required** for the `tcp` transport. |
-| `FIREPIT_LINKKEYS_TCP_FINGERPRINTS` | `""` | Comma-separated pinned cert fingerprints for the `tcp` transport. |
-| `FIREPIT_LINKKEYS_TCP_ALLOW_INSECURE` | `false` | Dev-only escape hatch for the `tcp` transport. |
+| `FIREPIT_LINKKEYS_TCP_FINGERPRINTS` | `""` | Comma-separated fingerprints of the domain signing keys that the `tcp` transport accepts. If blank, Firepit reads them from the `_linkkeys` DNS record on each call. |
 | `FIREPIT_LINKKEYS_IDP_DOMAIN` | `""` | **Required** — the single linkkeys identity domain this instance's login flow accepts (v1 is single-IDP). First deployment: `linkkeys.todandlorna.com` (PLANDOC.md §1). |
 | `FIREPIT_LINKKEYS_IDP_URL` | `""` | **Required** — that IDP's browser-facing URL (`begin-login` redirects here). |
 | `FIREPIT_APP_CALLBACK_URL` | `""` | **Required** — the absolute URL the IDP redirects back to: `https://<your-host>/auth/callback`. NOT a SPA route. |
@@ -235,7 +234,7 @@ that runbook rather than duplicating it here; the short version is:
    is a two-step dance (deploy without it, mint it, redeploy with it).
 3. Once minted, that key becomes `FIREPIT_LINKKEYS_PKI_API_KEY` (§1).
 
-LinkKeys 0.16.11 gets the application ID from the account that owns the API key.
+LinkKeys 0.17.0 gets the application ID from the account that owns the API key.
 The consent screen shows the account display name. If you previously set
 `FIREPIT_LINKKEYS_APPLICATION_ID`, set that ID on the LinkKeys application
 account before you upgrade. LinkKeys migrates active API-key-only accounts

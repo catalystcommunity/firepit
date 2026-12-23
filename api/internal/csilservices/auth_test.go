@@ -164,7 +164,7 @@ func TestBeginLogin(t *testing.T) {
 		requireAppErrCode(t, err, CodeInternal)
 	})
 
-	t.Run("happy path mints a nonce and returns the IDP redirect URL", func(t *testing.T) {
+	t.Run("happy path mints a nonce and returns the IDP form target and signed request", func(t *testing.T) {
 		var gotNonce string
 		pki := &fakePKI{signRequestFn: func(callbackURL, nonce string) (string, error) {
 			require.Equal(t, "https://app/callback", callbackURL)
@@ -174,8 +174,9 @@ func TestBeginLogin(t *testing.T) {
 		svc := &authService{pki: pki, opts: baseOpts, idpURL: "https://idp.example", callbackURL: "https://app/callback"}
 		resp, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: "idp.example"})
 		require.NoError(t, err)
-		require.Contains(t, resp.RedirectUrl, "https://idp.example/auth/authorize?")
-		require.Contains(t, resp.RedirectUrl, "signed_request=signed-request-blob")
+		require.Equal(t, "https://idp.example/auth/authorize", resp.RedirectUrl)
+		require.NotNil(t, resp.SignedRequest)
+		require.Equal(t, "signed-request-blob", *resp.SignedRequest)
 		require.NotEmpty(t, gotNonce)
 		require.NoError(t, linkkeys.VerifyNonce(baseOpts.NonceSecret, gotNonce))
 	})

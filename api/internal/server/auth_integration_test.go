@@ -36,7 +36,7 @@ import (
 // verify-assertion — see api/internal/linkkeys/client.go) standing in for
 // the real sidecar:
 //
-//   - happy path: AuthService.begin-login -> GET /auth/callback -> session
+//   - happy path: AuthService.begin-login -> POST /auth/callback -> session
 //     cookie -> AuthService.whoami round-trip reflects the logged-in user.
 //   - bad nonce: an assertion whose nonce doesn't match the one begin-login
 //     minted is rejected.
@@ -137,7 +137,8 @@ func TestAuthLoginFlow(t *testing.T) {
 
 		beginResp, err := csil.DecodeBeginLoginResponse(rpcResp.Payload)
 		require.NoError(t, err)
-		require.Contains(t, beginResp.RedirectUrl, "https://idp.example/auth/authorize?signed_request=")
+		require.Equal(t, "https://idp.example/auth/authorize", beginResp.RedirectUrl)
+		require.NotNil(t, beginResp.SignedRequest)
 
 		return rp.takeLastNonce(t)
 	}
@@ -149,12 +150,12 @@ func TestAuthLoginFlow(t *testing.T) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
-	// callback issues the raw GET /auth/callback request (no automatic
+	// callback issues the raw POST /auth/callback request (no automatic
 	// cookie jar — the response's Set-Cookie header, if any, is returned
 	// directly so each subtest controls exactly how it's reused).
 	callback := func(t *testing.T, encryptedToken string) *http.Response {
 		t.Helper()
-		resp, err := noRedirectClient.Get(ts.URL + "/auth/callback?" + url.Values{"encrypted_token": {encryptedToken}}.Encode())
+		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback", url.Values{"encrypted_token": {encryptedToken}})
 		require.NoError(t, err)
 		t.Cleanup(func() { resp.Body.Close() })
 		return resp
@@ -200,7 +201,7 @@ func TestAuthLoginFlow(t *testing.T) {
 		})
 
 		resp := callback(t, "enc-token-happy")
-		require.Equal(t, http.StatusFound, resp.StatusCode, "expected a redirect on successful login")
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode, "expected a redirect on successful login")
 
 		var rawToken string
 		for _, c := range resp.Cookies() {
@@ -275,10 +276,19 @@ func TestAuthLoginFlow(t *testing.T) {
 	})
 
 	t.Run("missing encrypted_token is a bad request", func(t *testing.T) {
-		resp, err := http.Get(ts.URL + "/auth/callback")
+		require.Equal(t, http.StatusBadRequest, callback(t, "").StatusCode)
+	})
+
+	t.Run("a GET callback from an IDP before the post-quantum release still works", func(t *testing.T) {
+		nonce := beginLogin(t)
+		rp.setAssertion("enc-token-get", mockAssertion{
+			verified: true, userID: "u-get", domain: idpDomain, audience: rpDomain, nonce: nonce,
+			expiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), displayName: "Get User",
+		})
+		resp, err := noRedirectClient.Get(ts.URL + "/auth/callback?encrypted_token=enc-token-get")
 		require.NoError(t, err)
 		defer resp.Body.Close()
-		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 	})
 }
 

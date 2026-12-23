@@ -18,7 +18,7 @@ and shared threads are also implemented. `PLANDOC.md` is the design record.
         │ CBOR                            │ CBOR
         ▼                                 ▼
   POST /csil/v1/rpc  ─────────  firepit-api (Go)
-  GET  /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
+  POST /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
   POST /webhooks/github              │  ├── internal/linkkeys (RP client, ported from longhouse)
   GET  /healthz                      │  ├── internal/notify   (fan-out on write)
                                      │  └── internal/github   (webhook → system posts)
@@ -35,7 +35,7 @@ and shared threads are also implemented. `PLANDOC.md` is the design record.
   `csil/types/*.csil`); every client (web, and later TUI/mobile/bots) is a
   generated consumer of it, never a bespoke REST surface. All ops are CBOR
   over `POST /csil/v1/rpc`; HTTP-native routes outside CSIL are only
-  `GET /auth/callback`, `POST /webhooks/github`, `GET /healthz`.
+  `POST /auth/callback`, `POST /webhooks/github`, `GET /healthz`.
 - **Auth**: linkkeys (`user@domain` identity) via a linkkeys sidecar running
   in RP mode. The sidecar only verifies identity — sessions are firepit's
   own (cookie, minted after `verify-assertion` + `userinfo-fetch`). Flow
