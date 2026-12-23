@@ -349,6 +349,7 @@ func TestFirepitEndToEnd(t *testing.T) {
 		Read:         csilservices.NewReadService(st),
 		Notification: csilservices.NewNotificationService(st),
 		Integration:  csilservices.NewIntegrationService(st),
+		Access:       csilservices.NewAccessService(st),
 	}
 	srv := server.New(cfg, st, svcs, pub)
 	ts := httptest.NewServer(srv.Handler())
@@ -384,7 +385,7 @@ func TestFirepitEndToEnd(t *testing.T) {
 			displayName: displayName,
 		})
 
-		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback", url.Values{"encrypted_token": {encToken}})
+		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback?domain="+url.QueryEscape(idpDomain), url.Values{"encrypted_token": {encToken}})
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		require.Equal(t, http.StatusSeeOther, resp.StatusCode, "expected a redirect on successful login")
