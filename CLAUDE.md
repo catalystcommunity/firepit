@@ -40,6 +40,11 @@ and shared threads are also implemented. `PLANDOC.md` is the design record.
   in RP mode. The sidecar only verifies identity — sessions are firepit's
   own (cookie, minted after `verify-assertion` + `userinfo-fetch`). Flow
   ported from `longhouse`'s `api/internal/linkkeys/` pattern.
+- **Access**: any linkkeys domain can sign in. `AccessService` (admin-only)
+  holds deny rules (checked on each request) and claim rules with their
+  trusted signers (checked at sign-in). See `docs/OPERATING.md` §4.
+- **Timestamps**: `dispatch.go` truncates each reply to milliseconds, because
+  the generated TypeScript decoder refuses a finer timestamp.
 - **Data model** (coredb baseline, see PLANDOC.md §4): ULID PKs
   (`generate_ulid()`), `timestamptz` created/updated, soft-delete on user
   content. Core entities: `users`, `boards`, `posts`, `comments` (threaded

@@ -191,3 +191,26 @@ const IntegrationServiceOpDeleteGithubMappingWireID uint64 = 2
 const IntegrationServiceOpAddTrustedDomainWireID uint64 = 3
 const IntegrationServiceOpRemoveTrustedDomainWireID uint64 = 4
 const IntegrationServiceOpListTrustedDomainsWireID uint64 = 5
+
+// AccessService defines the service interface
+type AccessService interface {
+	ListDenyRules(ctx context.Context, req Empty) (DenyRuleList, error)
+	AddDenyRule(ctx context.Context, req AddDenyRuleRequest) (DenyRule, error)
+	RemoveDenyRule(ctx context.Context, req DenyRuleID) (Empty, error)
+	ListClaimRules(ctx context.Context, req Empty) (ClaimRuleList, error)
+	SetClaimRule(ctx context.Context, req SetClaimRuleRequest) (ClaimRule, error)
+	RemoveClaimRule(ctx context.Context, req ClaimRuleID) (Empty, error)
+	ListUsers(ctx context.Context, req ListUsersRequest) (AccessUserPage, error)
+	SetAdmin(ctx context.Context, req SetAdminRequest) (UserProfile, error)
+}
+
+// Wire-id ordinals for the AccessService service (transport compact profiles).
+const AccessServiceServiceWireID uint64 = 12
+const AccessServiceOpListDenyRulesWireID uint64 = 0
+const AccessServiceOpAddDenyRuleWireID uint64 = 1
+const AccessServiceOpRemoveDenyRuleWireID uint64 = 2
+const AccessServiceOpListClaimRulesWireID uint64 = 3
+const AccessServiceOpSetClaimRuleWireID uint64 = 4
+const AccessServiceOpRemoveClaimRuleWireID uint64 = 5
+const AccessServiceOpListUsersWireID uint64 = 6
+const AccessServiceOpSetAdminWireID uint64 = 7

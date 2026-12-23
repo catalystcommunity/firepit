@@ -43,9 +43,9 @@ type Config struct {
 	// TCP transport knobs, used only when LinkkeysTransport == "tcp".
 	LinkkeysTCPAddr         string
 	LinkkeysTCPFingerprints string
-	// LinkkeysIDPDomain/LinkkeysIDPURL identify the IDP the login flow
-	// redirects to (firepit.catalystsquad.com's first deployment IDP is
-	// linkkeys.todandlorna.com per PLANDOC.md §1).
+	// LinkkeysIDPDomain/LinkkeysIDPURL give the IDP address for one identity
+	// domain, in place of its DNS records. They are optional and do not limit
+	// who can sign in: every other domain is found through DNS.
 	LinkkeysIDPDomain string
 	LinkkeysIDPURL    string
 

@@ -2,6 +2,9 @@ package csilservices
 
 import (
 	"context"
+	"errors"
+	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -33,18 +36,26 @@ import (
 // proves that the callback belongs to this login flow without server-side
 // nonce state.
 type authService struct {
-	store       *store.Store
+	store       loginRules
 	pki         PKIClient
 	opts        LoginOptions
-	idpURL      string
 	callbackURL string
+	sessions    interface {
+		DeleteSession(ctx context.Context, tokenHash string) error
+	}
+}
+
+// loginRules is the part of the store that BeginLogin reads.
+type loginRules interface {
+	IsDenied(ctx context.Context, domain, userID string) (bool, error)
+	ListClaimRules(ctx context.Context) ([]store.ClaimRule, error)
 }
 
 // PKIClient is the subset of linkkeys.Client/linkkeys.TCPClient the auth flow
 // uses. Kept as an interface (rather than depending on a concrete type) so
 // tests can inject a fake/mock RP without a live sidecar.
 type PKIClient interface {
-	SignRequest(callbackURL, nonce string) (string, error)
+	SignRequest(callbackURL, nonce string, claims linkkeys.ClaimRequest) (string, error)
 	DecryptToken(encryptedToken string) (string, error)
 	VerifyAssertion(signedAssertion, expectedDomain string) (*linkkeys.Assertion, error)
 }
@@ -52,22 +63,30 @@ type PKIClient interface {
 // UserInfoFetcher is an optional capability a PKIClient may implement to
 // redeem a verified assertion for the full linkkeys UserInfo (display name +
 // released claims) — richer than the assertion itself. linkkeys.TCPClient
-// implements it; linkkeys.Client (the legacy HTTP shim) does not.
-// Enrichment is best-effort: login never blocks on it (see fetchClaims).
+// implements it; linkkeys.Client (the legacy HTTP shim) does not. Without
+// claim rules, a failed fetch does not stop a login: the names then come from
+// the assertion. With claim rules, it does.
 type UserInfoFetcher interface {
-	FetchUserInfo(token, domain string) (*linkkeys.UserInfo, error)
+	FetchUserInfo(token, domain, apiBase string) (*linkkeys.UserInfo, error)
+}
+
+// ClaimVerifier is an optional capability a PKIClient may implement to check
+// who signed a claim. Claim rules need it.
+type ClaimVerifier interface {
+	VerifyClaims(domain, userID string, claims []linkkeys.Claim) ([]linkkeys.VerifiedClaim, error)
 }
 
 // LoginOptions is the small bundle of config both halves of the login flow
 // need beyond the store/PKI client, so BeginLogin and CompleteLogin build
 // identical dependencies from the same config.Config.
 type LoginOptions struct {
-	// IDPDomain is the single identity domain this deployment's IDP serves
-	// (PLANDOC.md §2's "first deployment" IDP, linkkeys.todandlorna.com).
-	// v1 is single-IDP: BeginLogin rejects any other requested domain, and
-	// CompleteLogin verifies the assertion against this one. Empty disables
-	// both checks (useful for a dev/test RP that doesn't care).
+	// IDPDomain and IDPURL replace the DNS lookup for one identity domain,
+	// for an IDP whose DNS records point elsewhere (local development, for
+	// example). They do not limit who can sign in.
 	IDPDomain string
+	IDPURL    string
+	// LookupTXT is the DNS lookup for every other domain.
+	LookupTXT linkkeys.TXTLookup
 	// RPDomain is firepit's own relying-party identity, checked against the
 	// assertion's `audience` claim. Empty disables the check.
 	RPDomain string
@@ -83,11 +102,21 @@ type LoginOptions struct {
 // config.Config into the values the login flow actually needs.
 func NewLoginOptions(cfg config.Config) LoginOptions {
 	return LoginOptions{
-		IDPDomain:   cfg.LinkkeysIDPDomain,
+		IDPDomain:   strings.ToLower(cfg.LinkkeysIDPDomain),
+		IDPURL:      strings.TrimRight(cfg.LinkkeysIDPURL, "/"),
+		LookupTXT:   net.LookupTXT,
 		RPDomain:    cfg.LinkkeysRPDomain(),
 		NonceSecret: []byte(cfg.SessionNonceSecret),
 		SessionTTL:  store.DefaultSessionTTL,
 	}
+}
+
+// browserBase returns the https base of the identity provider for domain.
+func (o LoginOptions) browserBase(domain string) (string, error) {
+	if o.IDPURL != "" && domain == o.IDPDomain {
+		return o.IDPURL, nil
+	}
+	return linkkeys.ResolveBrowserBase(o.LookupTXT, domain)
 }
 
 // BuildPKIClient constructs the linkkeys RP client for cfg's configured
@@ -112,7 +141,6 @@ func BuildPKIClient(cfg config.Config) PKIClient {
 		}
 		c, err := linkkeys.NewTCPClient(linkkeys.TCPConfig{
 			Domain:       cfg.LinkkeysRPDomain(),
-			APIBase:      cfg.LinkkeysIDPURL,
 			APIKey:       cfg.LinkkeysPKIAPIKey,
 			Addr:         cfg.LinkkeysTCPAddr,
 			Fingerprints: fps,
@@ -136,43 +164,74 @@ func NewAuthService(st *store.Store, cfg config.Config) csil.AuthService {
 		store:       st,
 		pki:         BuildPKIClient(cfg),
 		opts:        NewLoginOptions(cfg),
-		idpURL:      cfg.LinkkeysIDPURL,
 		callbackURL: cfg.AppCallbackURL,
+		sessions:    st,
 	}
 }
 
+// CallbackDomainParam is the query parameter of the callback URL that carries
+// the identity domain of the login. The RP signs the URL, and the IDP keeps
+// the query. The value is only a hint about whose keys to check: the
+// assertion must verify against that domain, name it, and hold a nonce that
+// was made for it.
+const CallbackDomainParam = "domain"
+
 // BeginLogin starts a login: mints a self-verifying nonce, asks the RP to
 // sign an auth request bound to it, and returns the IDP URL the SPA should
-// send the browser to next (PLANDOC.md §3). The signed request is a form
-// field, not a query parameter: post-quantum signatures are too large for
-// a URL.
-func (s *authService) BeginLogin(_ context.Context, req csil.BeginLoginRequest) (csil.BeginLoginResponse, error) {
+// send the browser to next (PLANDOC.md §3). Any linkkeys domain is accepted
+// unless a deny rule matches the whole domain; CompleteLogin applies the
+// other rules, because only then is the person known. The signed request is a
+// form field, not a query parameter: post-quantum signatures are too large
+// for a URL.
+func (s *authService) BeginLogin(ctx context.Context, req csil.BeginLoginRequest) (csil.BeginLoginResponse, error) {
 	if s.pki == nil {
 		return csil.BeginLoginResponse{}, Internal("linkkeys RP is not configured")
 	}
 	if err := req.Validate(); err != nil {
 		return csil.BeginLoginResponse{}, Validation("domain", err.Error())
 	}
-	domain := strings.TrimSpace(req.Domain)
-	if s.opts.IDPDomain != "" && domain != s.opts.IDPDomain {
-		return csil.BeginLoginResponse{}, Validation("domain", "this instance only supports the "+s.opts.IDPDomain+" identity domain")
+	domain, err := linkkeys.NormalizeDomain(req.Domain)
+	if err != nil {
+		return csil.BeginLoginResponse{}, Validation("domain", "enter a linkkeys domain, for example example.com")
 	}
-	if s.callbackURL == "" {
+	callback, err := url.Parse(s.callbackURL)
+	if err != nil || s.callbackURL == "" {
 		return csil.BeginLoginResponse{}, Internal("auth callback URL is not configured")
 	}
-	if s.idpURL == "" {
-		return csil.BeginLoginResponse{}, Internal("linkkeys IDP URL is not configured")
+
+	denied, err := s.store.IsDenied(ctx, domain, "")
+	if err != nil {
+		return csil.BeginLoginResponse{}, err
+	}
+	if denied {
+		return csil.BeginLoginResponse{}, Forbidden(deniedMessage)
+	}
+	rules, err := s.store.ListClaimRules(ctx)
+	if err != nil {
+		return csil.BeginLoginResponse{}, err
 	}
 
-	nonce := linkkeys.MintNonce(s.opts.NonceSecret)
-	signedRequest, err := s.pki.SignRequest(s.callbackURL, nonce)
+	base, err := s.opts.browserBase(domain)
+	if errors.Is(err, linkkeys.ErrNotLinkkeysDomain) {
+		return csil.BeginLoginResponse{}, Validation("domain", domain+" is not set up for linkkeys sign-in")
+	}
+	if err != nil {
+		log.WithError(err).Warn("begin-login: DNS lookup failed")
+		return csil.BeginLoginResponse{}, Internal("could not look up " + domain + "; try again")
+	}
+
+	query := callback.Query()
+	query.Set(CallbackDomainParam, domain)
+	callback.RawQuery = query.Encode()
+	nonce := linkkeys.MintNonce(s.opts.NonceSecret, domain)
+	signedRequest, err := s.pki.SignRequest(callback.String(), nonce, requestedClaims(rules))
 	if err != nil {
 		log.WithError(err).Error("begin-login: RP sign-request failed")
 		return csil.BeginLoginResponse{}, Internal("could not reach identity service")
 	}
 
 	return csil.BeginLoginResponse{
-		RedirectUrl:   strings.TrimRight(s.idpURL, "/") + "/auth/authorize",
+		RedirectUrl:   base + "/auth/authorize",
 		SignedRequest: &signedRequest,
 	}, nil
 }
@@ -182,7 +241,7 @@ func (s *authService) BeginLogin(_ context.Context, req csil.BeginLoginRequest) 
 // and suppresses a delete error.
 func (s *authService) Logout(ctx context.Context, _ csil.Empty) (csil.Empty, error) {
 	if sess, ok := reqctx.Session(ctx); ok {
-		if err := s.store.DeleteSession(ctx, sess.TokenHash); err != nil {
+		if err := s.sessions.DeleteSession(ctx, sess.TokenHash); err != nil {
 			log.WithError(err).Warn("logout: session delete failed (still reporting success)")
 		}
 	}
@@ -196,15 +255,19 @@ func (s *authService) Whoami(ctx context.Context, _ csil.Empty) (csil.UserProfil
 	if !ok {
 		return csil.UserProfile{}, Unauthenticated("no active session")
 	}
+	return profileToWire(user), nil
+}
+
+func profileToWire(user *store.User) csil.UserProfile {
 	return csil.UserProfile{
 		Id:             csil.UserID(user.ID),
 		LinkkeysDomain: user.LinkkeysDomain,
 		Handle:         user.Handle,
 		DisplayName:    user.DisplayName,
 		Kind:           csil.UserKind(user.Kind),
-		Roles:          []string(user.Roles),
+		Roles:          append([]string{}, user.Roles...),
 		CreatedAt:      user.CreatedAt,
-	}, nil
+	}
 }
 
 // CompleteLoginResult is what a successful /auth/callback round-trip
@@ -216,20 +279,25 @@ type CompleteLoginResult struct {
 }
 
 // CompleteLogin runs the second half of the linkkeys login flow — the first
-// half is authService.BeginLogin above. Call sequence (PLANDOC.md §3, §5):
-// decrypt-token -> verify-assertion (nonce, audience, expiry) ->
-// userinfo-fetch (best-effort) -> upsert users row -> mint a session.
+// half is authService.BeginLogin above. domain is the CallbackDomainParam of
+// the callback. Call sequence (PLANDOC.md §3, §5): decrypt-token ->
+// verify-assertion (domain, nonce, audience, expiry) -> deny rules ->
+// userinfo-fetch -> claim rules -> upsert users row -> mint a session.
 //
 // Returns an *AppError for every EXPECTED failure (bad/expired token, nonce
-// rejected, domain/audience mismatch, expired assertion) so
-// server/authcallback.go can map it to a meaningful HTTP status; a
-// non-*AppError return means an unexpected failure (store/DB error).
-func CompleteLogin(ctx context.Context, st *store.Store, pki PKIClient, opts LoginOptions, encryptedToken string) (*CompleteLoginResult, error) {
+// rejected, domain/audience mismatch, expired assertion, a rule that refuses
+// the person) so server/authcallback.go can map it to a meaningful HTTP
+// status; a non-*AppError return means an unexpected failure (store/DB error).
+func CompleteLogin(ctx context.Context, st *store.Store, pki PKIClient, opts LoginOptions, domain, encryptedToken string) (*CompleteLoginResult, error) {
 	if pki == nil {
 		return nil, Internal("linkkeys RP is not configured")
 	}
 	if strings.TrimSpace(encryptedToken) == "" {
 		return nil, Validation("encrypted_token", "encrypted_token is required")
+	}
+	domain, err := linkkeys.NormalizeDomain(domain)
+	if err != nil {
+		return nil, Validation(CallbackDomainParam, "the callback does not name a linkkeys domain")
 	}
 
 	signedAssertion, err := pki.DecryptToken(encryptedToken)
@@ -238,21 +306,26 @@ func CompleteLogin(ctx context.Context, st *store.Store, pki PKIClient, opts Log
 		return nil, Internal("could not decrypt token")
 	}
 
-	assertion, err := pki.VerifyAssertion(signedAssertion, opts.IDPDomain)
+	assertion, err := pki.VerifyAssertion(signedAssertion, domain)
 	if err != nil {
 		log.WithError(err).Info("auth callback: assertion verification failed")
 		return nil, Unauthenticated("assertion verification failed")
 	}
 
-	if opts.IDPDomain != "" && assertion.Domain != opts.IDPDomain {
+	// The RP checks the signature against the keys of domain, but it does not
+	// compare the domain that the assertion names.
+	if !strings.EqualFold(assertion.Domain, domain) {
 		log.WithFields(log.Fields{"domain": assertion.Domain}).Info("auth callback: assertion from unexpected domain")
 		return nil, Unauthenticated("assertion from unexpected domain")
+	}
+	if assertion.UserID == "" {
+		return nil, Unauthenticated("assertion names no user")
 	}
 	if assertion.Audience != "" && opts.RPDomain != "" && assertion.Audience != opts.RPDomain {
 		log.WithFields(log.Fields{"audience": assertion.Audience}).Info("auth callback: assertion audience mismatch")
 		return nil, Unauthenticated("assertion audience mismatch")
 	}
-	if err := linkkeys.VerifyNonce(opts.NonceSecret, assertion.Nonce); err != nil {
+	if err := linkkeys.VerifyNonce(opts.NonceSecret, assertion.Nonce, domain); err != nil {
 		log.WithError(err).Info("auth callback: nonce rejected")
 		return nil, Unauthenticated("login nonce invalid or expired")
 	}
@@ -262,11 +335,24 @@ func CompleteLogin(ctx context.Context, st *store.Store, pki PKIClient, opts Log
 		return nil, Unauthenticated("assertion has expired")
 	}
 
-	claims := fetchClaims(pki, signedAssertion, assertion)
+	denied, err := st.IsDenied(ctx, domain, assertion.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if denied {
+		log.WithFields(log.Fields{"domain": domain, "linkkeys_user_id": assertion.UserID}).Info("auth callback: a deny rule refused the login")
+		return nil, Forbidden(deniedMessage)
+	}
+
+	info, infoErr := fetchUserInfo(pki, opts, signedAssertion, domain, assertion)
+	if err := checkClaimRules(ctx, st, pki, domain, assertion.UserID, info, infoErr); err != nil {
+		return nil, err
+	}
+	claims := claimValues(info)
 	displayName := resolveDisplayName(claims, assertion)
 	baseHandle := deriveHandleCandidate(claims, assertion)
 
-	user, err := st.UpsertUser(ctx, assertion.Domain, assertion.UserID, baseHandle, displayName)
+	user, err := st.UpsertUser(ctx, domain, assertion.UserID, baseHandle, displayName)
 	if err != nil {
 		log.WithError(err).Error("auth callback: user upsert failed")
 		return nil, err
@@ -299,33 +385,37 @@ func assertionExpired(a *linkkeys.Assertion) (bool, error) {
 	return time.Now().UTC().After(expiresAt), nil
 }
 
-// fetchClaims redeems a verified assertion for the claim set the user's
-// consent + the IDP's policy released to us (claim_type -> value).
-// Best-effort and strictly optional: returns nil when the PKI transport
-// can't fetch UserInfo (the HTTP shim), the fetch fails, or nothing was
-// released — callers degrade to the assertion's own fields. Ported from
-// longhouse's csilservices.AuthService.fetchClaims.
-func fetchClaims(pki PKIClient, token string, a *linkkeys.Assertion) map[string]string {
+// fetchUserInfo redeems a verified assertion for the claims that the user's
+// consent and the IDP's policy released to us. The caller decides whether a
+// failure matters.
+func fetchUserInfo(pki PKIClient, opts LoginOptions, token, domain string, a *linkkeys.Assertion) (*linkkeys.UserInfo, error) {
 	fetcher, ok := pki.(UserInfoFetcher)
 	if !ok {
-		return nil
+		return nil, errors.New("the linkkeys transport cannot fetch user info")
 	}
-	info, err := fetcher.FetchUserInfo(token, a.Domain)
+	base, err := opts.browserBase(domain)
 	if err != nil {
-		log.WithError(err).Debug("auth: userinfo-fetch failed; proceeding without claims")
-		return nil
+		return nil, err
 	}
-	if info == nil {
-		return nil
+	info, err := fetcher.FetchUserInfo(token, domain, base)
+	if err != nil {
+		log.WithError(err).Info("auth: userinfo-fetch failed")
+		return nil, err
 	}
+	if info == nil || info.UserID != a.UserID || !strings.EqualFold(info.Domain, domain) {
+		return nil, errors.New("user info is about another identity")
+	}
+	return info, nil
+}
+
+// claimValues flattens info into claim_type -> value, or nil without info.
+func claimValues(info *linkkeys.UserInfo) map[string]string {
 	claims := info.ClaimValues()
-	if info.DisplayName != "" {
-		if _, ok := claims["display_name"]; !ok {
-			if claims == nil {
-				claims = make(map[string]string, 1)
-			}
-			claims["display_name"] = info.DisplayName
+	if info != nil && info.DisplayName != "" && claims["display_name"] == "" {
+		if claims == nil {
+			claims = make(map[string]string, 1)
 		}
+		claims["display_name"] = info.DisplayName
 	}
 	return claims
 }

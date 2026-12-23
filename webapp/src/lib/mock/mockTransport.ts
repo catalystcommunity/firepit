@@ -2,6 +2,18 @@
 import type { AsyncServiceTransport } from "~/gen/client.async.gen";
 import {
   type RpcReply,
+  encodeAccessServiceAddDenyRuleReply,
+  encodeAccessServiceListClaimRulesReply,
+  encodeAccessServiceListDenyRulesReply,
+  encodeAccessServiceListUsersReply,
+  encodeAccessServiceRemoveClaimRuleReply,
+  encodeAccessServiceRemoveDenyRuleReply,
+  encodeAccessServiceSetAdminReply,
+  encodeAccessServiceSetClaimRuleReply,
+  fromAddDenyRuleRequestCbor,
+  fromListUsersRequestCbor,
+  fromSetAdminRequestCbor,
+  fromSetClaimRuleRequestCbor,
   encodeAuthServiceBeginLoginReply,
   encodeAuthServiceWhoamiReply,
   encodeBoardServiceArchiveBoardReply,
@@ -165,6 +177,16 @@ function buildRoutes(store: FixtureStore): Record<string, Record<string, Handler
       // raw pasted ULID): resolve-user turns a typed handle into the
       // matching UserProfile.
       "resolve-user": (p) => encodeSocialServiceResolveUserReply(() => store.resolveUser(bareString(p))),
+    },
+    access: {
+      "list-deny-rules": () => encodeAccessServiceListDenyRulesReply(() => store.listDenyRules()),
+      "add-deny-rule": (p) => encodeAccessServiceAddDenyRuleReply(() => store.addDenyRule(fromAddDenyRuleRequestCbor(p))),
+      "remove-deny-rule": (p) => encodeAccessServiceRemoveDenyRuleReply(() => store.removeDenyRule(bareString(p))),
+      "list-claim-rules": () => encodeAccessServiceListClaimRulesReply(() => store.listClaimRules()),
+      "set-claim-rule": (p) => encodeAccessServiceSetClaimRuleReply(() => store.setClaimRule(fromSetClaimRuleRequestCbor(p))),
+      "remove-claim-rule": (p) => encodeAccessServiceRemoveClaimRuleReply(() => store.removeClaimRule(bareString(p))),
+      "list-users": (p) => encodeAccessServiceListUsersReply(() => store.listUsers(fromListUsersRequestCbor(p))),
+      "set-admin": (p) => encodeAccessServiceSetAdminReply(() => store.setAdmin(fromSetAdminRequestCbor(p))),
     },
   };
 }

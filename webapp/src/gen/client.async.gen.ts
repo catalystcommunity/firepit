@@ -2,8 +2,8 @@
 // Source: <csil spec>
 // Target: typescript-client
 
-import type { AddFriendRequest, BeginLoginRequest, BeginLoginResponse, Board, BoardID, BoardPage, BoardSlug, Category, CategoryList, Comment, CommentID, CreateBoardRequest, CreateCategoryRequest, CreateCommentRequest, CreateFriendGroupRequest, CreateMappingRequest, CreatePostRequest, DeleteCategoryRequest, Domain, DomainList, EditCommentRequest, EditPostRequest, Empty, EndorseRequest, Endorsement, EndorsementList, FriendGroup, FriendGroupList, GetThreadRequest, GithubMapping, GroupID, Handle, ListBoardsRequest, ListNotificationsRequest, ListPostsRequest, MappingID, MappingList, MentionGrantList, NotificationIDs, NotificationPage, Post, PostID, PostPage, RemoveBoardMemberRequest, RemoveFriendRequest, RevisionList, SetBoardMemberRequest, SetMutedRequest, Subscription, SubscriptionList, TargetRef, Thread, UnreadSummary, UpdateBoardRequest, UpdateCategoryRequest, UpdateSettingsRequest, UserID, UserProfile, UserSettings } from "./types.gen.ts";
-import { encodeValue, fromBeginLoginResponseCbor, fromBoardCbor, fromBoardPageCbor, fromCategoryCbor, fromCategoryListCbor, fromCommentCbor, fromDomainListCbor, fromEmptyCbor, fromEndorsementCbor, fromEndorsementListCbor, fromFriendGroupCbor, fromFriendGroupListCbor, fromGithubMappingCbor, fromMappingListCbor, fromMentionGrantListCbor, fromNotificationPageCbor, fromPostCbor, fromPostPageCbor, fromRevisionListCbor, fromSubscriptionCbor, fromSubscriptionListCbor, fromThreadCbor, fromUnreadSummaryCbor, fromUserProfileCbor, fromUserSettingsCbor, resolveRpcReply, toAddFriendRequestCbor, toBeginLoginRequestCbor, toCreateBoardRequestCbor, toCreateCategoryRequestCbor, toCreateCommentRequestCbor, toCreateFriendGroupRequestCbor, toCreateMappingRequestCbor, toCreatePostRequestCbor, toDeleteCategoryRequestCbor, toEditCommentRequestCbor, toEditPostRequestCbor, toEmptyCbor, toEndorseRequestCbor, toGetThreadRequestCbor, toListBoardsRequestCbor, toListNotificationsRequestCbor, toListPostsRequestCbor, toRemoveBoardMemberRequestCbor, toRemoveFriendRequestCbor, toSetBoardMemberRequestCbor, toSetMutedRequestCbor, toTargetRefCbor, toUpdateBoardRequestCbor, toUpdateCategoryRequestCbor, toUpdateSettingsRequestCbor } from "./codec.gen.ts";
+import type { AccessUserPage, AddDenyRuleRequest, AddFriendRequest, BeginLoginRequest, BeginLoginResponse, Board, BoardID, BoardPage, BoardSlug, Category, CategoryList, ClaimRule, ClaimRuleID, ClaimRuleList, Comment, CommentID, CreateBoardRequest, CreateCategoryRequest, CreateCommentRequest, CreateFriendGroupRequest, CreateMappingRequest, CreatePostRequest, DeleteCategoryRequest, DenyRule, DenyRuleID, DenyRuleList, Domain, DomainList, EditCommentRequest, EditPostRequest, Empty, EndorseRequest, Endorsement, EndorsementList, FriendGroup, FriendGroupList, GetThreadRequest, GithubMapping, GroupID, Handle, ListBoardsRequest, ListNotificationsRequest, ListPostsRequest, ListUsersRequest, MappingID, MappingList, MentionGrantList, NotificationIDs, NotificationPage, Post, PostID, PostPage, RemoveBoardMemberRequest, RemoveFriendRequest, RevisionList, SetAdminRequest, SetBoardMemberRequest, SetClaimRuleRequest, SetMutedRequest, Subscription, SubscriptionList, TargetRef, Thread, UnreadSummary, UpdateBoardRequest, UpdateCategoryRequest, UpdateSettingsRequest, UserID, UserProfile, UserSettings } from "./types.gen.ts";
+import { encodeValue, fromAccessUserPageCbor, fromBeginLoginResponseCbor, fromBoardCbor, fromBoardPageCbor, fromCategoryCbor, fromCategoryListCbor, fromClaimRuleCbor, fromClaimRuleListCbor, fromCommentCbor, fromDenyRuleCbor, fromDenyRuleListCbor, fromDomainListCbor, fromEmptyCbor, fromEndorsementCbor, fromEndorsementListCbor, fromFriendGroupCbor, fromFriendGroupListCbor, fromGithubMappingCbor, fromMappingListCbor, fromMentionGrantListCbor, fromNotificationPageCbor, fromPostCbor, fromPostPageCbor, fromRevisionListCbor, fromSubscriptionCbor, fromSubscriptionListCbor, fromThreadCbor, fromUnreadSummaryCbor, fromUserProfileCbor, fromUserSettingsCbor, resolveRpcReply, toAddDenyRuleRequestCbor, toAddFriendRequestCbor, toBeginLoginRequestCbor, toCreateBoardRequestCbor, toCreateCategoryRequestCbor, toCreateCommentRequestCbor, toCreateFriendGroupRequestCbor, toCreateMappingRequestCbor, toCreatePostRequestCbor, toDeleteCategoryRequestCbor, toEditCommentRequestCbor, toEditPostRequestCbor, toEmptyCbor, toEndorseRequestCbor, toGetThreadRequestCbor, toListBoardsRequestCbor, toListNotificationsRequestCbor, toListPostsRequestCbor, toListUsersRequestCbor, toRemoveBoardMemberRequestCbor, toRemoveFriendRequestCbor, toSetAdminRequestCbor, toSetBoardMemberRequestCbor, toSetClaimRuleRequestCbor, toSetMutedRequestCbor, toTargetRefCbor, toUpdateBoardRequestCbor, toUpdateCategoryRequestCbor, toUpdateSettingsRequestCbor } from "./codec.gen.ts";
 
 export interface AsyncServiceTransport {
   call(service: string, op: string, req: Uint8Array): Promise<Uint8Array>;
@@ -13,6 +13,105 @@ export interface AsyncServiceTransport {
    * bytes; the client decodes the arm that the variant names.
    */
   callReply(service: string, op: string, req: Uint8Array): Promise<{ readonly variant?: string | null; readonly payload: Uint8Array }>;
+}
+
+export class AccessAsyncClient {
+  private readonly t: AsyncServiceTransport;
+
+  constructor(t: AsyncServiceTransport) {
+    this.t = t;
+  }
+
+  /**
+   * All deny rules, newest first.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async listDenyRules(req: Empty): Promise<DenyRuleList> {
+    const csilReply = await this.t.callReply("AccessService", "list-deny-rules", toEmptyCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "list-deny-rules", csilReply.variant, csilReply.payload);
+    return fromDenyRuleListCbor(csilResp);
+  }
+
+  /**
+   * Deny an identity or a domain pattern. Refused when the pattern
+   * matches an administrator.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async addDenyRule(req: AddDenyRuleRequest): Promise<DenyRule> {
+    const csilReply = await this.t.callReply("AccessService", "add-deny-rule", toAddDenyRuleRequestCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "add-deny-rule", csilReply.variant, csilReply.payload);
+    return fromDenyRuleCbor(csilResp);
+  }
+
+  /**
+   * Remove a deny rule. Idempotent.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async removeDenyRule(req: DenyRuleID): Promise<Empty> {
+    const csilReply = await this.t.callReply("AccessService", "remove-deny-rule", encodeValue(req));
+    const csilResp = resolveRpcReply("AccessService", "remove-deny-rule", csilReply.variant, csilReply.payload);
+    return fromEmptyCbor(csilResp);
+  }
+
+  /**
+   * All claim rules, by claim type.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async listClaimRules(req: Empty): Promise<ClaimRuleList> {
+    const csilReply = await this.t.callReply("AccessService", "list-claim-rules", toEmptyCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "list-claim-rules", csilReply.variant, csilReply.payload);
+    return fromClaimRuleListCbor(csilResp);
+  }
+
+  /**
+   * Create or replace the rule for one claim type. This ends the sessions
+   * of everyone except administrators, so that the rule applies to them.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async setClaimRule(req: SetClaimRuleRequest): Promise<ClaimRule> {
+    const csilReply = await this.t.callReply("AccessService", "set-claim-rule", toSetClaimRuleRequestCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "set-claim-rule", csilReply.variant, csilReply.payload);
+    return fromClaimRuleCbor(csilResp);
+  }
+
+  /**
+   * Remove a claim rule. Idempotent.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async removeClaimRule(req: ClaimRuleID): Promise<Empty> {
+    const csilReply = await this.t.callReply("AccessService", "remove-claim-rule", encodeValue(req));
+    const csilResp = resolveRpcReply("AccessService", "remove-claim-rule", csilReply.variant, csilReply.payload);
+    return fromEmptyCbor(csilResp);
+  }
+
+  /**
+   * Cursor-paginated people who have an account here, newest first.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async listUsers(req: ListUsersRequest): Promise<AccessUserPage> {
+    const csilReply = await this.t.callReply("AccessService", "list-users", toListUsersRequestCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "list-users", csilReply.variant, csilReply.payload);
+    return fromAccessUserPageCbor(csilResp);
+  }
+
+  /**
+   * Grant or remove the administrator role. Administrators cannot remove
+   * their own role, so there is always one.
+   * @throws {ServiceErrorTypeRefusal} for the declared application error
+   * @throws transport errors (network, timeout) raised by the transport
+   */
+  async setAdmin(req: SetAdminRequest): Promise<UserProfile> {
+    const csilReply = await this.t.callReply("AccessService", "set-admin", toSetAdminRequestCbor(req));
+    const csilResp = resolveRpcReply("AccessService", "set-admin", csilReply.variant, csilReply.payload);
+    return fromUserProfileCbor(csilResp);
+  }
 }
 
 export class AuthAsyncClient {
@@ -697,6 +796,7 @@ export class ThreadAsyncClient {
 }
 
 export class AsyncApiClient {
+  readonly access: AccessAsyncClient;
   readonly auth: AuthAsyncClient;
   readonly board: BoardAsyncClient;
   readonly category: CategoryAsyncClient;
@@ -709,6 +809,7 @@ export class AsyncApiClient {
   readonly subscription: SubscriptionAsyncClient;
   readonly thread: ThreadAsyncClient;
   constructor(t: AsyncServiceTransport) {
+    this.access = new AccessAsyncClient(t);
     this.auth = new AuthAsyncClient(t);
     this.board = new BoardAsyncClient(t);
     this.category = new CategoryAsyncClient(t);

@@ -448,3 +448,117 @@ func (v *UpdateCategoryRequest) Validate() error {
 	}
 	return nil
 }
+
+// ValidateDenyRule validates the DenyRule struct
+func (v *DenyRule) Validate() error {
+	if v == nil {
+		return fmt.Errorf("DenyRule is nil")
+	}
+	if len(v.Pattern) < 1 {
+		return fmt.Errorf("field 'Pattern' must have at least 1 elements")
+	}
+	if len(v.Pattern) > 512 {
+		return fmt.Errorf("field 'Pattern' must have at most 512 elements")
+	}
+	if v.Reason != nil {
+		if len((*v.Reason)) < 0 {
+			return fmt.Errorf("field 'Reason' must have at least 0 elements")
+		}
+	}
+	if v.Reason != nil {
+		if len((*v.Reason)) > 500 {
+			return fmt.Errorf("field 'Reason' must have at most 500 elements")
+		}
+	}
+	return nil
+}
+
+// ValidateAddDenyRuleRequest validates the AddDenyRuleRequest struct
+func (v *AddDenyRuleRequest) Validate() error {
+	if v == nil {
+		return fmt.Errorf("AddDenyRuleRequest is nil")
+	}
+	if len(v.Pattern) < 1 {
+		return fmt.Errorf("field 'Pattern' must have at least 1 elements")
+	}
+	if len(v.Pattern) > 512 {
+		return fmt.Errorf("field 'Pattern' must have at most 512 elements")
+	}
+	if v.Reason != nil {
+		if len((*v.Reason)) < 0 {
+			return fmt.Errorf("field 'Reason' must have at least 0 elements")
+		}
+	}
+	if v.Reason != nil {
+		if len((*v.Reason)) > 500 {
+			return fmt.Errorf("field 'Reason' must have at most 500 elements")
+		}
+	}
+	return nil
+}
+
+// ValidateClaimRule validates the ClaimRule struct
+func (v *ClaimRule) Validate() error {
+	if v == nil {
+		return fmt.Errorf("ClaimRule is nil")
+	}
+	if len(v.ClaimType) < 1 {
+		return fmt.Errorf("field 'ClaimType' must have at least 1 elements")
+	}
+	if len(v.ClaimType) > 128 {
+		return fmt.Errorf("field 'ClaimType' must have at most 128 elements")
+	}
+	if v.ExpectedValue != nil {
+		if len((*v.ExpectedValue)) < 1 {
+			return fmt.Errorf("field 'ExpectedValue' must have at least 1 elements")
+		}
+	}
+	if v.ExpectedValue != nil {
+		if len((*v.ExpectedValue)) > 500 {
+			return fmt.Errorf("field 'ExpectedValue' must have at most 500 elements")
+		}
+	}
+	return nil
+}
+
+// ValidateSetClaimRuleRequest validates the SetClaimRuleRequest struct
+func (v *SetClaimRuleRequest) Validate() error {
+	if v == nil {
+		return fmt.Errorf("SetClaimRuleRequest is nil")
+	}
+	if len(v.ClaimType) < 1 {
+		return fmt.Errorf("field 'ClaimType' must have at least 1 elements")
+	}
+	if len(v.ClaimType) > 128 {
+		return fmt.Errorf("field 'ClaimType' must have at most 128 elements")
+	}
+	if v.ExpectedValue != nil {
+		if len((*v.ExpectedValue)) < 1 {
+			return fmt.Errorf("field 'ExpectedValue' must have at least 1 elements")
+		}
+	}
+	if v.ExpectedValue != nil {
+		if len((*v.ExpectedValue)) > 500 {
+			return fmt.Errorf("field 'ExpectedValue' must have at most 500 elements")
+		}
+	}
+	return nil
+}
+
+// ValidateListUsersRequest validates the ListUsersRequest struct
+func (v *ListUsersRequest) Validate() error {
+	if v == nil {
+		return fmt.Errorf("ListUsersRequest is nil")
+	}
+	if v.Query != nil {
+		if len((*v.Query)) < 0 {
+			return fmt.Errorf("field 'Query' must have at least 0 elements")
+		}
+	}
+	if v.Query != nil {
+		if len((*v.Query)) > 200 {
+			return fmt.Errorf("field 'Query' must have at most 200 elements")
+		}
+	}
+	return nil
+}

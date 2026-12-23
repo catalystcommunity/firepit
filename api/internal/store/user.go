@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -69,6 +70,10 @@ const maxHandleAttempts = 20
 // customized either — there is no such customization op in v1, but nothing
 // here should assume there never will be one).
 //
+// The one exception is a placeholder: a row whose handle is still the raw
+// linkkeys user id (`firepit-seed --admin` makes one before the person signs
+// in) takes the real names at the first login that has them.
+//
 // # Handle-collision strategy
 //
 // A brand new row needs a `handle` value, globally unique
@@ -88,12 +93,12 @@ const maxHandleAttempts = 20
 // instead means a concurrent login for the SAME identity won the race; that
 // row is looked up and returned rather than treated as an error.
 func (s *Store) UpsertUser(ctx context.Context, linkkeysDomain, linkkeysUserID, baseHandle, displayName string) (*User, error) {
-	existing, err := s.findUserByIdentity(ctx, linkkeysDomain, linkkeysUserID)
+	existing, err := s.FindUserByIdentity(ctx, linkkeysDomain, linkkeysUserID)
 	if err != nil {
 		return nil, err
 	}
 	if existing != nil {
-		return existing, nil
+		return s.replacePlaceholderHandle(ctx, existing, baseHandle, displayName)
 	}
 
 	candidate := baseHandle
@@ -113,7 +118,7 @@ func (s *Store) UpsertUser(ctx context.Context, linkkeysDomain, linkkeysUserID, 
 		switch constraintOf(err) {
 		case "users_linkkeys_domain_linkkeys_user_id_key":
 			// Lost a race with a concurrent login for the same identity.
-			winner, lookupErr := s.findUserByIdentity(ctx, linkkeysDomain, linkkeysUserID)
+			winner, lookupErr := s.FindUserByIdentity(ctx, linkkeysDomain, linkkeysUserID)
 			if lookupErr != nil {
 				return nil, lookupErr
 			}
@@ -145,6 +150,33 @@ func (s *Store) UpsertUser(ctx context.Context, linkkeysDomain, linkkeysUserID, 
 		return nil, err
 	}
 	return user, nil
+}
+
+// replacePlaceholderHandle gives user the names from this login if its handle
+// is still the raw linkkeys user id. If the handle is taken, it tries the same
+// suffixes as a new user gets.
+func (s *Store) replacePlaceholderHandle(ctx context.Context, user *User, baseHandle, displayName string) (*User, error) {
+	placeholder := strings.ToLower(user.LinkkeysUserID)
+	if user.Handle != placeholder || baseHandle == placeholder {
+		return user, nil
+	}
+	if displayName == "" {
+		displayName = user.DisplayName
+	}
+	candidate := baseHandle
+	for attempt := 2; attempt <= maxHandleAttempts+1; attempt++ {
+		err := s.DB.WithContext(ctx).Model(&User{}).Where("id = ?", user.ID).
+			Updates(map[string]any{"handle": candidate, "display_name": displayName}).Error
+		if err == nil {
+			user.Handle, user.DisplayName = candidate, displayName
+			return user, nil
+		}
+		if constraintOf(err) != "users_handle_idx" {
+			return nil, err
+		}
+		candidate = fmt.Sprintf("%s-%d", baseHandle, attempt)
+	}
+	return user, nil // keep the placeholder; the login itself is good
 }
 
 // GetUsersByIDs batch-loads every user in ids in one query, returned as a
@@ -193,11 +225,11 @@ func (s *Store) GetUsersByIDs(ctx context.Context, ids []string) (map[string]Use
 	return out, nil
 }
 
-// findUserByIdentity returns the users row for (linkkeysDomain,
+// FindUserByIdentity returns the users row for (linkkeysDomain,
 // linkkeysUserID), or (nil, nil) if there is none — distinct from GetUser's
 // error-returning not-found convention because UpsertUser treats "no row
 // yet" as a normal branch, not a failure.
-func (s *Store) findUserByIdentity(ctx context.Context, linkkeysDomain, linkkeysUserID string) (*User, error) {
+func (s *Store) FindUserByIdentity(ctx context.Context, linkkeysDomain, linkkeysUserID string) (*User, error) {
 	var user User
 	err := s.DB.WithContext(ctx).
 		Where("linkkeys_domain = ? AND linkkeys_user_id = ?", linkkeysDomain, linkkeysUserID).

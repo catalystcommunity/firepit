@@ -5144,6 +5144,678 @@ func DecodeDeleteCategoryRequest(csilData []byte) (DeleteCategoryRequest, error)
 	return csilDecDeleteCategoryRequest(csilRoot)
 }
 
+// csilEncDenyRule builds the canonical CBOR value tree for a DenyRule.
+func csilEncDenyRule(csilV DenyRule, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 5)
+	csilEntries = append(csilEntries, cborEntry{cborText("id"), cborText(csilV.Id)})
+	if csilV.Reason != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("reason"), cborText((*csilV.Reason))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("pattern"), cborText(csilV.Pattern)})
+	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("created_by"), cborText(csilV.CreatedBy)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDenyRule reconstructs a DenyRule from a decoded CBOR value tree.
+func csilDecDenyRule(csilRoot cborValue) (DenyRule, error) {
+	var csilOut DenyRule
+	{
+		csilField, csilErr := cborRequire(csilRoot, "id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (DenyRuleID, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return DenyRuleID(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Id = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "pattern")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Pattern = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "reason"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Reason = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "created_by")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (UserID, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return UserID(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CreatedBy = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "created_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CreatedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDenyRule encodes a DenyRule to canonical CSIL CBOR bytes.
+func EncodeDenyRule(csilV DenyRule) ([]byte, error) {
+	return cborEncodeE(csilEncDenyRule(csilV, 0))
+}
+
+// DecodeDenyRule decodes canonical CSIL CBOR bytes into a DenyRule.
+func DecodeDenyRule(csilData []byte) (DenyRule, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DenyRule
+		return csilZero, csilErr
+	}
+	return csilDecDenyRule(csilRoot)
+}
+
+// csilEncDenyRuleList builds the canonical CBOR value tree for a DenyRuleList.
+func csilEncDenyRuleList(csilV DenyRuleList, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("rules"), csilE.val(cborEncArray(csilV.Rules, func(csilElem DenyRule) (cborValue, error) { return csilEncDenyRule(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecDenyRuleList reconstructs a DenyRuleList from a decoded CBOR value tree.
+func csilDecDenyRuleList(csilRoot cborValue) (DenyRuleList, error) {
+	var csilOut DenyRuleList
+	{
+		csilField, csilErr := cborRequire(csilRoot, "rules")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]DenyRule, error) { return cborDecArray(csilV, csilDecDenyRule) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Rules = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeDenyRuleList encodes a DenyRuleList to canonical CSIL CBOR bytes.
+func EncodeDenyRuleList(csilV DenyRuleList) ([]byte, error) {
+	return cborEncodeE(csilEncDenyRuleList(csilV, 0))
+}
+
+// DecodeDenyRuleList decodes canonical CSIL CBOR bytes into a DenyRuleList.
+func DecodeDenyRuleList(csilData []byte) (DenyRuleList, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero DenyRuleList
+		return csilZero, csilErr
+	}
+	return csilDecDenyRuleList(csilRoot)
+}
+
+// csilEncAddDenyRuleRequest builds the canonical CBOR value tree for a AddDenyRuleRequest.
+func csilEncAddDenyRuleRequest(csilV AddDenyRuleRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	if csilV.Reason != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("reason"), cborText((*csilV.Reason))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("pattern"), cborText(csilV.Pattern)})
+	return csilEntries, nil
+}
+
+// csilDecAddDenyRuleRequest reconstructs a AddDenyRuleRequest from a decoded CBOR value tree.
+func csilDecAddDenyRuleRequest(csilRoot cborValue) (AddDenyRuleRequest, error) {
+	var csilOut AddDenyRuleRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "pattern")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Pattern = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "reason"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Reason = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeAddDenyRuleRequest encodes a AddDenyRuleRequest to canonical CSIL CBOR bytes.
+func EncodeAddDenyRuleRequest(csilV AddDenyRuleRequest) ([]byte, error) {
+	return cborEncodeE(csilEncAddDenyRuleRequest(csilV, 0))
+}
+
+// DecodeAddDenyRuleRequest decodes canonical CSIL CBOR bytes into a AddDenyRuleRequest.
+func DecodeAddDenyRuleRequest(csilData []byte) (AddDenyRuleRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero AddDenyRuleRequest
+		return csilZero, csilErr
+	}
+	return csilDecAddDenyRuleRequest(csilRoot)
+}
+
+// csilEncClaimRule builds the canonical CBOR value tree for a ClaimRule.
+func csilEncClaimRule(csilV ClaimRule, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("id"), cborText(csilV.Id)})
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	csilEntries = append(csilEntries, cborEntry{cborText("created_at"), csilE.val(csilRtEncTimestamp(csilV.CreatedAt))})
+	csilEntries = append(csilEntries, cborEntry{cborText("created_by"), cborText(csilV.CreatedBy)})
+	if csilV.ExpectedValue != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("expected_value"), cborText((*csilV.ExpectedValue))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("trusted_signers"), csilE.val(cborEncArray(csilV.TrustedSigners, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("trust_home_domain"), cborBool(csilV.TrustHomeDomain)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecClaimRule reconstructs a ClaimRule from a decoded CBOR value tree.
+func csilDecClaimRule(csilRoot cborValue) (ClaimRule, error) {
+	var csilOut ClaimRule
+	{
+		csilField, csilErr := cborRequire(csilRoot, "id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (ClaimRuleID, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return ClaimRuleID(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Id = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "expected_value"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpectedValue = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trust_home_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.TrustHomeDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trusted_signers")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.TrustedSigners = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "created_by")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (UserID, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return UserID(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CreatedBy = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "created_at")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilAsTimestamp)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CreatedAt = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeClaimRule encodes a ClaimRule to canonical CSIL CBOR bytes.
+func EncodeClaimRule(csilV ClaimRule) ([]byte, error) {
+	return cborEncodeE(csilEncClaimRule(csilV, 0))
+}
+
+// DecodeClaimRule decodes canonical CSIL CBOR bytes into a ClaimRule.
+func DecodeClaimRule(csilData []byte) (ClaimRule, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ClaimRule
+		return csilZero, csilErr
+	}
+	return csilDecClaimRule(csilRoot)
+}
+
+// csilEncClaimRuleList builds the canonical CBOR value tree for a ClaimRuleList.
+func csilEncClaimRuleList(csilV ClaimRuleList, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 1)
+	csilEntries = append(csilEntries, cborEntry{cborText("rules"), csilE.val(cborEncArray(csilV.Rules, func(csilElem ClaimRule) (cborValue, error) { return csilEncClaimRule(csilElem, csilDepth+1) }))})
+	return csilE.result(csilEntries)
+}
+
+// csilDecClaimRuleList reconstructs a ClaimRuleList from a decoded CBOR value tree.
+func csilDecClaimRuleList(csilRoot cborValue) (ClaimRuleList, error) {
+	var csilOut ClaimRuleList
+	{
+		csilField, csilErr := cborRequire(csilRoot, "rules")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]ClaimRule, error) { return cborDecArray(csilV, csilDecClaimRule) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Rules = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeClaimRuleList encodes a ClaimRuleList to canonical CSIL CBOR bytes.
+func EncodeClaimRuleList(csilV ClaimRuleList) ([]byte, error) {
+	return cborEncodeE(csilEncClaimRuleList(csilV, 0))
+}
+
+// DecodeClaimRuleList decodes canonical CSIL CBOR bytes into a ClaimRuleList.
+func DecodeClaimRuleList(csilData []byte) (ClaimRuleList, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ClaimRuleList
+		return csilZero, csilErr
+	}
+	return csilDecClaimRuleList(csilRoot)
+}
+
+// csilEncSetClaimRuleRequest builds the canonical CBOR value tree for a SetClaimRuleRequest.
+func csilEncSetClaimRuleRequest(csilV SetClaimRuleRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 4)
+	csilEntries = append(csilEntries, cborEntry{cborText("claim_type"), cborText(csilV.ClaimType)})
+	if csilV.ExpectedValue != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("expected_value"), cborText((*csilV.ExpectedValue))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("trusted_signers"), csilE.val(cborEncArray(csilV.TrustedSigners, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	csilEntries = append(csilEntries, cborEntry{cborText("trust_home_domain"), cborBool(csilV.TrustHomeDomain)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecSetClaimRuleRequest reconstructs a SetClaimRuleRequest from a decoded CBOR value tree.
+func csilDecSetClaimRuleRequest(csilRoot cborValue) (SetClaimRuleRequest, error) {
+	var csilOut SetClaimRuleRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "claim_type")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ClaimType = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "expected_value"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ExpectedValue = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trust_home_domain")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.TrustHomeDomain = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "trusted_signers")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.TrustedSigners = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetClaimRuleRequest encodes a SetClaimRuleRequest to canonical CSIL CBOR bytes.
+func EncodeSetClaimRuleRequest(csilV SetClaimRuleRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSetClaimRuleRequest(csilV, 0))
+}
+
+// DecodeSetClaimRuleRequest decodes canonical CSIL CBOR bytes into a SetClaimRuleRequest.
+func DecodeSetClaimRuleRequest(csilData []byte) (SetClaimRuleRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetClaimRuleRequest
+		return csilZero, csilErr
+	}
+	return csilDecSetClaimRuleRequest(csilRoot)
+}
+
+// csilEncAccessUser builds the canonical CBOR value tree for a AccessUser.
+func csilEncAccessUser(csilV AccessUser, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 3)
+	csilEntries = append(csilEntries, cborEntry{cborText("denied"), cborBool(csilV.Denied)})
+	csilEntries = append(csilEntries, cborEntry{cborText("profile"), csilE.val(csilEncUserProfile(csilV.Profile, csilDepth+1))})
+	csilEntries = append(csilEntries, cborEntry{cborText("linkkeys_user_id"), cborText(csilV.LinkkeysUserId)})
+	return csilE.result(csilEntries)
+}
+
+// csilDecAccessUser reconstructs a AccessUser from a decoded CBOR value tree.
+func csilDecAccessUser(csilRoot cborValue) (AccessUser, error) {
+	var csilOut AccessUser
+	{
+		csilField, csilErr := cborRequire(csilRoot, "profile")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (csilDecUserProfile)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Profile = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "linkkeys_user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.LinkkeysUserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "denied")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Denied = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeAccessUser encodes a AccessUser to canonical CSIL CBOR bytes.
+func EncodeAccessUser(csilV AccessUser) ([]byte, error) {
+	return cborEncodeE(csilEncAccessUser(csilV, 0))
+}
+
+// DecodeAccessUser decodes canonical CSIL CBOR bytes into a AccessUser.
+func DecodeAccessUser(csilData []byte) (AccessUser, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero AccessUser
+		return csilZero, csilErr
+	}
+	return csilDecAccessUser(csilRoot)
+}
+
+// csilEncListUsersRequest builds the canonical CBOR value tree for a ListUsersRequest.
+func csilEncListUsersRequest(csilV ListUsersRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 3)
+	if csilV.Limit != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("limit"), cborUint((*csilV.Limit))})
+	}
+	if csilV.Query != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("query"), cborText((*csilV.Query))})
+	}
+	if csilV.Cursor != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("cursor"), cborText((*csilV.Cursor))})
+	}
+	return csilEntries, nil
+}
+
+// csilDecListUsersRequest reconstructs a ListUsersRequest from a decoded CBOR value tree.
+func csilDecListUsersRequest(csilRoot cborValue) (ListUsersRequest, error) {
+	var csilOut ListUsersRequest
+	if csilField, csilOk := cborMapGet(csilRoot, "query"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Query = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "cursor"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) (PageCursor, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return PageCursor(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Cursor = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "limit"); csilOk {
+		csilVal, csilErr := (cborAsU64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Limit = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeListUsersRequest encodes a ListUsersRequest to canonical CSIL CBOR bytes.
+func EncodeListUsersRequest(csilV ListUsersRequest) ([]byte, error) {
+	return cborEncodeE(csilEncListUsersRequest(csilV, 0))
+}
+
+// DecodeListUsersRequest decodes canonical CSIL CBOR bytes into a ListUsersRequest.
+func DecodeListUsersRequest(csilData []byte) (ListUsersRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero ListUsersRequest
+		return csilZero, csilErr
+	}
+	return csilDecListUsersRequest(csilRoot)
+}
+
+// csilEncAccessUserPage builds the canonical CBOR value tree for a AccessUserPage.
+func csilEncAccessUserPage(csilV AccessUserPage, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("users"), csilE.val(cborEncArray(csilV.Users, func(csilElem AccessUser) (cborValue, error) { return csilEncAccessUser(csilElem, csilDepth+1) }))})
+	if csilV.NextCursor != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("next_cursor"), cborText((*csilV.NextCursor))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecAccessUserPage reconstructs a AccessUserPage from a decoded CBOR value tree.
+func csilDecAccessUserPage(csilRoot cborValue) (AccessUserPage, error) {
+	var csilOut AccessUserPage
+	{
+		csilField, csilErr := cborRequire(csilRoot, "users")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]AccessUser, error) { return cborDecArray(csilV, csilDecAccessUser) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Users = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "next_cursor"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) (PageCursor, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return PageCursor(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.NextCursor = &csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeAccessUserPage encodes a AccessUserPage to canonical CSIL CBOR bytes.
+func EncodeAccessUserPage(csilV AccessUserPage) ([]byte, error) {
+	return cborEncodeE(csilEncAccessUserPage(csilV, 0))
+}
+
+// DecodeAccessUserPage decodes canonical CSIL CBOR bytes into a AccessUserPage.
+func DecodeAccessUserPage(csilData []byte) (AccessUserPage, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero AccessUserPage
+		return csilZero, csilErr
+	}
+	return csilDecAccessUserPage(csilRoot)
+}
+
+// csilEncSetAdminRequest builds the canonical CBOR value tree for a SetAdminRequest.
+func csilEncSetAdminRequest(csilV SetAdminRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("admin"), cborBool(csilV.Admin)})
+	csilEntries = append(csilEntries, cborEntry{cborText("user_id"), cborText(csilV.UserId)})
+	return csilEntries, nil
+}
+
+// csilDecSetAdminRequest reconstructs a SetAdminRequest from a decoded CBOR value tree.
+func csilDecSetAdminRequest(csilRoot cborValue) (SetAdminRequest, error) {
+	var csilOut SetAdminRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "user_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) (UserID, error) {
+			csilInner, csilErr := (cborAsText)(csilV)
+			return UserID(csilInner), csilErr
+		})(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.UserId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "admin")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Admin = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeSetAdminRequest encodes a SetAdminRequest to canonical CSIL CBOR bytes.
+func EncodeSetAdminRequest(csilV SetAdminRequest) ([]byte, error) {
+	return cborEncodeE(csilEncSetAdminRequest(csilV, 0))
+}
+
+// DecodeSetAdminRequest decodes canonical CSIL CBOR bytes into a SetAdminRequest.
+func DecodeSetAdminRequest(csilData []byte) (SetAdminRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero SetAdminRequest
+		return csilZero, csilErr
+	}
+	return csilDecSetAdminRequest(csilRoot)
+}
+
 // EncodeBoardGetBoardRequest encodes the BoardGetBoardRequest payload to canonical CSIL CBOR bytes.
 func EncodeBoardGetBoardRequest(csilV BoardSlug) ([]byte, error) {
 	return cborEncodeE(cborText(csilV), nil)
@@ -5380,6 +6052,42 @@ func DecodeIntegrationRemoveTrustedDomainRequest(csilData []byte) (Domain, error
 	return (func(csilV cborValue) (Domain, error) {
 		csilInner, csilErr := (cborAsText)(csilV)
 		return Domain(csilInner), csilErr
+	})(csilRoot)
+}
+
+// EncodeAccessRemoveDenyRuleRequest encodes the AccessRemoveDenyRuleRequest payload to canonical CSIL CBOR bytes.
+func EncodeAccessRemoveDenyRuleRequest(csilV DenyRuleID) ([]byte, error) {
+	return cborEncodeE(cborText(csilV), nil)
+}
+
+// DecodeAccessRemoveDenyRuleRequest decodes canonical CSIL CBOR bytes into the AccessRemoveDenyRuleRequest payload.
+func DecodeAccessRemoveDenyRuleRequest(csilData []byte) (DenyRuleID, error) {
+	var csilZero DenyRuleID
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	return (func(csilV cborValue) (DenyRuleID, error) {
+		csilInner, csilErr := (cborAsText)(csilV)
+		return DenyRuleID(csilInner), csilErr
+	})(csilRoot)
+}
+
+// EncodeAccessRemoveClaimRuleRequest encodes the AccessRemoveClaimRuleRequest payload to canonical CSIL CBOR bytes.
+func EncodeAccessRemoveClaimRuleRequest(csilV ClaimRuleID) ([]byte, error) {
+	return cborEncodeE(cborText(csilV), nil)
+}
+
+// DecodeAccessRemoveClaimRuleRequest decodes canonical CSIL CBOR bytes into the AccessRemoveClaimRuleRequest payload.
+func DecodeAccessRemoveClaimRuleRequest(csilData []byte) (ClaimRuleID, error) {
+	var csilZero ClaimRuleID
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	return (func(csilV cborValue) (ClaimRuleID, error) {
+		csilInner, csilErr := (cborAsText)(csilV)
+		return ClaimRuleID(csilInner), csilErr
 	})(csilRoot)
 }
 
@@ -6048,6 +6756,158 @@ func EncodeIntegrationRemoveTrustedDomainReply(value Empty, err error) (string, 
 	return "", nil, err
 }
 
+func EncodeAccessListDenyRulesReply(value DenyRuleList, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeDenyRuleList(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "DenyRuleList", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessAddDenyRuleReply(value DenyRule, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeDenyRule(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "DenyRule", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessRemoveDenyRuleReply(value Empty, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeEmpty(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "Empty", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessListClaimRulesReply(value ClaimRuleList, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeClaimRuleList(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ClaimRuleList", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessSetClaimRuleReply(value ClaimRule, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeClaimRule(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ClaimRule", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessRemoveClaimRuleReply(value Empty, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeEmpty(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "Empty", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessListUsersReply(value AccessUserPage, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeAccessUserPage(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "AccessUserPage", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
+func EncodeAccessSetAdminReply(value UserProfile, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeUserProfile(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "UserProfile", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
 // ResolveRPCReply turns a status-zero reply into its success payload or the declared
 // error arm. Generated clients call it with the reply from Transport.CallReply.
 func ResolveRPCReply(service, op string, variant *string, payload []byte) ([]byte, error) {
@@ -6586,6 +7446,134 @@ func ResolveRPCReply(service, op string, variant *string, payload []byte) ([]byt
 		}
 		switch *variant {
 		case "Empty":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "list-deny-rules":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "DenyRuleList":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "add-deny-rule":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "DenyRule":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "remove-deny-rule":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "Empty":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "list-claim-rules":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "ClaimRuleList":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "set-claim-rule":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "ClaimRule":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "remove-claim-rule":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "Empty":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "list-users":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "AccessUserPage":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "AccessService" && op == "set-admin":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "UserProfile":
 			return payload, nil
 		case "ServiceError":
 			value, err := DecodeServiceError(payload)

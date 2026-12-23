@@ -201,6 +201,10 @@ class ConfigurationTests(unittest.TestCase):
             values["seed"]["trustedDomains"],
             ["todandlorna.com", "catalystlinkkeys.com"],
         )
+        self.assertEqual(
+            values["seed"]["admins"],
+            ["todandlorna.com:019d6ac9-58bf-7303-8a5a-e60fba633239"],
+        )
 
     def test_release_workflow_orders_publish_after_deploy(self) -> None:
         workflow = yaml.safe_load(

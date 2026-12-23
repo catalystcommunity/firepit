@@ -34,6 +34,10 @@ spec:
           command:
             - /firepit-seed
           args:
+            {{- range .Values.seed.admins }}
+            - --admin
+            - {{ . | quote }}
+            {{- end }}
             {{- range .Values.seed.trustedDomains }}
             - --trusted-domain
             - {{ . | quote }}

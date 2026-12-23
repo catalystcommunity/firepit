@@ -908,6 +908,17 @@ select,
   max-width: 42rem;
 }
 
+.admin-nav {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.admin-nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .settings-section h3 {
   font-size: 1rem;
 }

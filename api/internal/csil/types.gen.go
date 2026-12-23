@@ -594,3 +594,85 @@ type DeleteCategoryRequest struct {
 	Id              CategoryID `json:"id" yaml:"id"`
 	RemoveFromPosts bool       `json:"remove_from_posts" yaml:"remove_from_posts"`
 }
+
+// DenyRuleID is a type alias
+type DenyRuleID string
+
+// ClaimRuleID is a type alias
+type ClaimRuleID string
+
+// DenyRule represents a structured data type
+type DenyRule struct {
+	// receive-only
+	Id      DenyRuleID `json:"id" yaml:"id"`
+	Pattern string     `json:"pattern" yaml:"pattern"`
+	Reason  *string    `json:"reason,omitempty" yaml:"reason,omitempty"`
+	// receive-only
+	CreatedBy UserID `json:"created_by" yaml:"created_by"`
+	// receive-only
+	CreatedAt time.Time `json:"created_at" yaml:"created_at"`
+}
+
+// DenyRuleList represents a structured data type
+type DenyRuleList struct {
+	Rules []DenyRule `json:"rules" yaml:"rules"`
+}
+
+// AddDenyRuleRequest represents a structured data type
+type AddDenyRuleRequest struct {
+	Pattern string  `json:"pattern" yaml:"pattern"`
+	Reason  *string `json:"reason,omitempty" yaml:"reason,omitempty"`
+}
+
+// ClaimRule represents a structured data type
+type ClaimRule struct {
+	// receive-only
+	Id              ClaimRuleID `json:"id" yaml:"id"`
+	ClaimType       string      `json:"claim_type" yaml:"claim_type"`
+	ExpectedValue   *string     `json:"expected_value,omitempty" yaml:"expected_value,omitempty"`
+	TrustHomeDomain bool        `json:"trust_home_domain" yaml:"trust_home_domain"`
+	TrustedSigners  []string    `json:"trusted_signers" yaml:"trusted_signers"`
+	// receive-only
+	CreatedBy UserID `json:"created_by" yaml:"created_by"`
+	// receive-only
+	CreatedAt time.Time `json:"created_at" yaml:"created_at"`
+}
+
+// ClaimRuleList represents a structured data type
+type ClaimRuleList struct {
+	Rules []ClaimRule `json:"rules" yaml:"rules"`
+}
+
+// SetClaimRuleRequest represents a structured data type
+type SetClaimRuleRequest struct {
+	ClaimType       string   `json:"claim_type" yaml:"claim_type"`
+	ExpectedValue   *string  `json:"expected_value,omitempty" yaml:"expected_value,omitempty"`
+	TrustHomeDomain bool     `json:"trust_home_domain" yaml:"trust_home_domain"`
+	TrustedSigners  []string `json:"trusted_signers" yaml:"trusted_signers"`
+}
+
+// AccessUser represents a structured data type
+type AccessUser struct {
+	Profile        UserProfile `json:"profile" yaml:"profile"`
+	LinkkeysUserId string      `json:"linkkeys_user_id" yaml:"linkkeys_user_id"`
+	Denied         bool        `json:"denied" yaml:"denied"`
+}
+
+// ListUsersRequest represents a structured data type
+type ListUsersRequest struct {
+	Query  *string     `json:"query,omitempty" yaml:"query,omitempty"`
+	Cursor *PageCursor `json:"cursor,omitempty" yaml:"cursor,omitempty"`
+	Limit  *uint64     `json:"limit,omitempty" yaml:"limit,omitempty"`
+}
+
+// AccessUserPage represents a structured data type
+type AccessUserPage struct {
+	Users      []AccessUser `json:"users" yaml:"users"`
+	NextCursor *PageCursor  `json:"next_cursor,omitempty" yaml:"next_cursor,omitempty"`
+}
+
+// SetAdminRequest represents a structured data type
+type SetAdminRequest struct {
+	UserId UserID `json:"user_id" yaml:"user_id"`
+	Admin  bool   `json:"admin" yaml:"admin"`
+}

@@ -25,6 +25,8 @@ UserKind = "human" / "system"
 ;;; `user@domain` identity, so the server knows which IDP to redirect to.
 BeginLoginRequest = {
     ;;; The linkkeys domain to authenticate against (e.g. "todandlorna.com").
+    ;;; Any domain that publishes linkkeys DNS records is valid, unless an
+    ;;; administrator denied it.
     domain: text .size (1..253)
 }
 

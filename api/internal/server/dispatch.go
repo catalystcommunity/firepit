@@ -7,7 +7,9 @@ package server
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
@@ -29,6 +31,7 @@ type Services struct {
 	Read         csil.ReadService
 	Notification csil.NotificationService
 	Integration  csil.IntegrationService
+	Access       csil.AccessService
 }
 
 // typedHandler decodes a request payload, calls a service method, and
@@ -47,12 +50,41 @@ func route[Req any, Resp any](
 		if err != nil {
 			return transport.Transport(transport.StatusMalformedEnvelope, "decode request: "+err.Error())
 		}
-		variant, body, err := encodeReply(fn(ctx, req))
+		resp, err := fn(ctx, req)
+		wholeMilliseconds(reflect.ValueOf(&resp).Elem())
+		variant, body, err := encodeReply(resp, err)
 		if err != nil {
 			log.WithError(err).Error("CSIL service failed to produce a reply")
 			return transport.Transport(transport.StatusInternal, "internal error")
 		}
 		return transport.Reply(variant, body)
+	}
+}
+
+var timeType = reflect.TypeFor[time.Time]()
+
+// wholeMilliseconds truncates each time.Time in v, in place. A JavaScript
+// Date holds milliseconds, and the generated TypeScript decoder refuses a
+// finer timestamp. Postgres and Go have finer clocks, so each reply goes
+// through here instead of each query and each time.Now call.
+func wholeMilliseconds(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			wholeMilliseconds(v.Elem())
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			wholeMilliseconds(v.Index(i))
+		}
+	case reflect.Struct:
+		if v.Type() == timeType {
+			v.Set(reflect.ValueOf(v.Interface().(time.Time).Truncate(time.Millisecond)))
+			return
+		}
+		for i := range v.NumField() {
+			wholeMilliseconds(v.Field(i))
+		}
 	}
 }
 
@@ -157,6 +189,16 @@ func buildRoutes(svcs Services) map[string]map[string]typedHandler {
 			"add-trusted-domain":    route(csil.DecodeIntegrationAddTrustedDomainRequest, svcs.Integration.AddTrustedDomain, fallible(csil.EncodeIntegrationAddTrustedDomainReply)),
 			"remove-trusted-domain": route(csil.DecodeIntegrationRemoveTrustedDomainRequest, svcs.Integration.RemoveTrustedDomain, fallible(csil.EncodeIntegrationRemoveTrustedDomainReply)),
 			"list-trusted-domains":  route(csil.DecodeEmpty, svcs.Integration.ListTrustedDomains, single("DomainList", csil.EncodeDomainList)),
+		},
+		"access": {
+			"list-deny-rules":   route(csil.DecodeEmpty, svcs.Access.ListDenyRules, fallible(csil.EncodeAccessListDenyRulesReply)),
+			"add-deny-rule":     route(csil.DecodeAddDenyRuleRequest, svcs.Access.AddDenyRule, fallible(csil.EncodeAccessAddDenyRuleReply)),
+			"remove-deny-rule":  route(csil.DecodeAccessRemoveDenyRuleRequest, svcs.Access.RemoveDenyRule, fallible(csil.EncodeAccessRemoveDenyRuleReply)),
+			"list-claim-rules":  route(csil.DecodeEmpty, svcs.Access.ListClaimRules, fallible(csil.EncodeAccessListClaimRulesReply)),
+			"set-claim-rule":    route(csil.DecodeSetClaimRuleRequest, svcs.Access.SetClaimRule, fallible(csil.EncodeAccessSetClaimRuleReply)),
+			"remove-claim-rule": route(csil.DecodeAccessRemoveClaimRuleRequest, svcs.Access.RemoveClaimRule, fallible(csil.EncodeAccessRemoveClaimRuleReply)),
+			"list-users":        route(csil.DecodeListUsersRequest, svcs.Access.ListUsers, fallible(csil.EncodeAccessListUsersReply)),
+			"set-admin":         route(csil.DecodeSetAdminRequest, svcs.Access.SetAdmin, fallible(csil.EncodeAccessSetAdminReply)),
 		},
 	}
 }

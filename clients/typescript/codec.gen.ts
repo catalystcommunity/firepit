@@ -2,7 +2,7 @@
 // Source: <csil spec>
 // Target: typescript-codec
 
-import type { AddFriendRequest, BeginLoginRequest, BeginLoginResponse, Board, BoardID, BoardKind, BoardPage, BoardRole, BoardUnread, Category, CategoryID, CategoryList, Comment, CommentID, CreateBoardRequest, CreateCategoryRequest, CreateCommentRequest, CreateFriendGroupRequest, CreateMappingRequest, CreatePostRequest, DeleteCategoryRequest, DomainEntry, DomainList, EditCommentRequest, EditPostRequest, Empty, EndorseRequest, Endorsement, EndorsementID, EndorsementList, FriendGroup, FriendGroupList, GetThreadRequest, GithubMapping, GroupID, ListBoardsRequest, ListNotificationsRequest, ListPostsRequest, MappingID, MappingList, MentionGrant, MentionGrantList, MentionPolicy, Notification, NotificationEvent, NotificationID, NotificationPage, OriginKind, PageCursor, Post, PostID, PostPage, RemoveBoardMemberRequest, RemoveFriendRequest, Revision, RevisionID, RevisionList, ServiceErrorType, SetBoardMemberRequest, SetMutedRequest, Subscription, SubscriptionID, SubscriptionList, TargetRef, TargetType, Thread, ThreadMode, UnreadSummary, UpdateBoardRequest, UpdateCategoryRequest, UpdateSettingsRequest, UserID, UserKind, UserProfile, UserSettings } from "./types.gen.ts";
+import type { AccessUser, AccessUserPage, AddDenyRuleRequest, AddFriendRequest, BeginLoginRequest, BeginLoginResponse, Board, BoardID, BoardKind, BoardPage, BoardRole, BoardUnread, Category, CategoryID, CategoryList, ClaimRule, ClaimRuleID, ClaimRuleList, Comment, CommentID, CreateBoardRequest, CreateCategoryRequest, CreateCommentRequest, CreateFriendGroupRequest, CreateMappingRequest, CreatePostRequest, DeleteCategoryRequest, DenyRule, DenyRuleID, DenyRuleList, DomainEntry, DomainList, EditCommentRequest, EditPostRequest, Empty, EndorseRequest, Endorsement, EndorsementID, EndorsementList, FriendGroup, FriendGroupList, GetThreadRequest, GithubMapping, GroupID, ListBoardsRequest, ListNotificationsRequest, ListPostsRequest, ListUsersRequest, MappingID, MappingList, MentionGrant, MentionGrantList, MentionPolicy, Notification, NotificationEvent, NotificationID, NotificationPage, OriginKind, PageCursor, Post, PostID, PostPage, RemoveBoardMemberRequest, RemoveFriendRequest, Revision, RevisionID, RevisionList, ServiceErrorType, SetAdminRequest, SetBoardMemberRequest, SetClaimRuleRequest, SetMutedRequest, Subscription, SubscriptionID, SubscriptionList, TargetRef, TargetType, Thread, ThreadMode, UnreadSummary, UpdateBoardRequest, UpdateCategoryRequest, UpdateSettingsRequest, UserID, UserKind, UserProfile, UserSettings } from "./types.gen.ts";
 
 /** A CBOR semantic tag wrapping an inner value (e.g. tag 0 timestamp, tag 4 decimal). */
 export type CborTag = { readonly tag: number; readonly value: CborValue };
@@ -1952,6 +1952,256 @@ export function fromDeleteCategoryRequestCbor(bytes: Uint8Array): DeleteCategory
   return fromDeleteCategoryRequestCborValue(decode(bytes));
 }
 
+export function toDenyRuleCborValue(v: DenyRule): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("id", v.id);
+  if (v.reason !== undefined) csilMap.set("reason", v.reason);
+  csilMap.set("pattern", v.pattern);
+  csilMap.set("created_at", { tag: 0, value: csilTsToText(v.createdAt) });
+  csilMap.set("created_by", v.createdBy);
+  return csilMap;
+}
+
+export function fromDenyRuleCborValue(value: CborValue): DenyRule {
+  asMap(value);
+  return {
+    id: asString(requireKey(value, "id")),
+    pattern: asString(requireKey(value, "pattern")),
+    reason: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "reason")),
+    createdBy: asString(requireKey(value, "created_by")),
+    createdAt: asTimestamp(requireKey(value, "created_at")),
+  };
+}
+
+export function toDenyRuleCbor(v: DenyRule): Uint8Array {
+  return encodeValue(toDenyRuleCborValue(v));
+}
+
+export function fromDenyRuleCbor(bytes: Uint8Array): DenyRule {
+  return fromDenyRuleCborValue(decode(bytes));
+}
+
+export function toDenyRuleListCborValue(v: DenyRuleList): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("rules", v.rules.map((csilE): CborValue => toDenyRuleCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromDenyRuleListCborValue(value: CborValue): DenyRuleList {
+  asMap(value);
+  return {
+    rules: asArray(requireKey(value, "rules")).map((csilE) => fromDenyRuleCborValue(csilE)),
+  };
+}
+
+export function toDenyRuleListCbor(v: DenyRuleList): Uint8Array {
+  return encodeValue(toDenyRuleListCborValue(v));
+}
+
+export function fromDenyRuleListCbor(bytes: Uint8Array): DenyRuleList {
+  return fromDenyRuleListCborValue(decode(bytes));
+}
+
+export function toAddDenyRuleRequestCborValue(v: AddDenyRuleRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.reason !== undefined) csilMap.set("reason", v.reason);
+  csilMap.set("pattern", v.pattern);
+  return csilMap;
+}
+
+export function fromAddDenyRuleRequestCborValue(value: CborValue): AddDenyRuleRequest {
+  asMap(value);
+  return {
+    pattern: asString(requireKey(value, "pattern")),
+    reason: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "reason")),
+  };
+}
+
+export function toAddDenyRuleRequestCbor(v: AddDenyRuleRequest): Uint8Array {
+  return encodeValue(toAddDenyRuleRequestCborValue(v));
+}
+
+export function fromAddDenyRuleRequestCbor(bytes: Uint8Array): AddDenyRuleRequest {
+  return fromAddDenyRuleRequestCborValue(decode(bytes));
+}
+
+export function toClaimRuleCborValue(v: ClaimRule): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("id", v.id);
+  csilMap.set("claim_type", v.claimType);
+  csilMap.set("created_at", { tag: 0, value: csilTsToText(v.createdAt) });
+  csilMap.set("created_by", v.createdBy);
+  if (v.expectedValue !== undefined) csilMap.set("expected_value", v.expectedValue);
+  csilMap.set("trusted_signers", v.trustedSigners);
+  csilMap.set("trust_home_domain", v.trustHomeDomain);
+  return csilMap;
+}
+
+export function fromClaimRuleCborValue(value: CborValue): ClaimRule {
+  asMap(value);
+  return {
+    id: asString(requireKey(value, "id")),
+    claimType: asString(requireKey(value, "claim_type")),
+    expectedValue: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "expected_value")),
+    trustHomeDomain: asBool(requireKey(value, "trust_home_domain")),
+    trustedSigners: asArray(requireKey(value, "trusted_signers")).map((csilE) => asString(csilE)),
+    createdBy: asString(requireKey(value, "created_by")),
+    createdAt: asTimestamp(requireKey(value, "created_at")),
+  };
+}
+
+export function toClaimRuleCbor(v: ClaimRule): Uint8Array {
+  return encodeValue(toClaimRuleCborValue(v));
+}
+
+export function fromClaimRuleCbor(bytes: Uint8Array): ClaimRule {
+  return fromClaimRuleCborValue(decode(bytes));
+}
+
+export function toClaimRuleListCborValue(v: ClaimRuleList): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("rules", v.rules.map((csilE): CborValue => toClaimRuleCborValue(csilE)));
+  return csilMap;
+}
+
+export function fromClaimRuleListCborValue(value: CborValue): ClaimRuleList {
+  asMap(value);
+  return {
+    rules: asArray(requireKey(value, "rules")).map((csilE) => fromClaimRuleCborValue(csilE)),
+  };
+}
+
+export function toClaimRuleListCbor(v: ClaimRuleList): Uint8Array {
+  return encodeValue(toClaimRuleListCborValue(v));
+}
+
+export function fromClaimRuleListCbor(bytes: Uint8Array): ClaimRuleList {
+  return fromClaimRuleListCborValue(decode(bytes));
+}
+
+export function toSetClaimRuleRequestCborValue(v: SetClaimRuleRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("claim_type", v.claimType);
+  if (v.expectedValue !== undefined) csilMap.set("expected_value", v.expectedValue);
+  csilMap.set("trusted_signers", v.trustedSigners);
+  csilMap.set("trust_home_domain", v.trustHomeDomain);
+  return csilMap;
+}
+
+export function fromSetClaimRuleRequestCborValue(value: CborValue): SetClaimRuleRequest {
+  asMap(value);
+  return {
+    claimType: asString(requireKey(value, "claim_type")),
+    expectedValue: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "expected_value")),
+    trustHomeDomain: asBool(requireKey(value, "trust_home_domain")),
+    trustedSigners: asArray(requireKey(value, "trusted_signers")).map((csilE) => asString(csilE)),
+  };
+}
+
+export function toSetClaimRuleRequestCbor(v: SetClaimRuleRequest): Uint8Array {
+  return encodeValue(toSetClaimRuleRequestCborValue(v));
+}
+
+export function fromSetClaimRuleRequestCbor(bytes: Uint8Array): SetClaimRuleRequest {
+  return fromSetClaimRuleRequestCborValue(decode(bytes));
+}
+
+export function toAccessUserCborValue(v: AccessUser): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("denied", v.denied);
+  csilMap.set("profile", toUserProfileCborValue(v.profile));
+  csilMap.set("linkkeys_user_id", v.linkkeysUserId);
+  return csilMap;
+}
+
+export function fromAccessUserCborValue(value: CborValue): AccessUser {
+  asMap(value);
+  return {
+    profile: fromUserProfileCborValue(requireKey(value, "profile")),
+    linkkeysUserId: asString(requireKey(value, "linkkeys_user_id")),
+    denied: asBool(requireKey(value, "denied")),
+  };
+}
+
+export function toAccessUserCbor(v: AccessUser): Uint8Array {
+  return encodeValue(toAccessUserCborValue(v));
+}
+
+export function fromAccessUserCbor(bytes: Uint8Array): AccessUser {
+  return fromAccessUserCborValue(decode(bytes));
+}
+
+export function toListUsersRequestCborValue(v: ListUsersRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  if (v.limit !== undefined) csilMap.set("limit", v.limit);
+  if (v.query !== undefined) csilMap.set("query", v.query);
+  if (v.cursor !== undefined) csilMap.set("cursor", v.cursor);
+  return csilMap;
+}
+
+export function fromListUsersRequestCborValue(value: CborValue): ListUsersRequest {
+  asMap(value);
+  return {
+    query: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "query")),
+    cursor: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "cursor")),
+    limit: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asNumber(csilV))(mapGet(value, "limit")),
+  };
+}
+
+export function toListUsersRequestCbor(v: ListUsersRequest): Uint8Array {
+  return encodeValue(toListUsersRequestCborValue(v));
+}
+
+export function fromListUsersRequestCbor(bytes: Uint8Array): ListUsersRequest {
+  return fromListUsersRequestCborValue(decode(bytes));
+}
+
+export function toAccessUserPageCborValue(v: AccessUserPage): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("users", v.users.map((csilE): CborValue => toAccessUserCborValue(csilE)));
+  if (v.nextCursor !== undefined) csilMap.set("next_cursor", v.nextCursor);
+  return csilMap;
+}
+
+export function fromAccessUserPageCborValue(value: CborValue): AccessUserPage {
+  asMap(value);
+  return {
+    users: asArray(requireKey(value, "users")).map((csilE) => fromAccessUserCborValue(csilE)),
+    nextCursor: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "next_cursor")),
+  };
+}
+
+export function toAccessUserPageCbor(v: AccessUserPage): Uint8Array {
+  return encodeValue(toAccessUserPageCborValue(v));
+}
+
+export function fromAccessUserPageCbor(bytes: Uint8Array): AccessUserPage {
+  return fromAccessUserPageCborValue(decode(bytes));
+}
+
+export function toSetAdminRequestCborValue(v: SetAdminRequest): CborValue {
+  const csilMap = new Map<CborValue, CborValue>();
+  csilMap.set("admin", v.admin);
+  csilMap.set("user_id", v.userId);
+  return csilMap;
+}
+
+export function fromSetAdminRequestCborValue(value: CborValue): SetAdminRequest {
+  asMap(value);
+  return {
+    userId: asString(requireKey(value, "user_id")),
+    admin: asBool(requireKey(value, "admin")),
+  };
+}
+
+export function toSetAdminRequestCbor(v: SetAdminRequest): Uint8Array {
+  return encodeValue(toSetAdminRequestCborValue(v));
+}
+
+export function fromSetAdminRequestCbor(bytes: Uint8Array): SetAdminRequest {
+  return fromSetAdminRequestCborValue(decode(bytes));
+}
+
 export interface RpcReply { variant: string; payload: Uint8Array }
 
 export class ServiceErrorTypeRefusal extends Error {
@@ -2303,6 +2553,86 @@ export async function encodeIntegrationServiceRemoveTrustedDomainReply(handler: 
   }
 }
 
+export async function encodeAccessServiceListDenyRulesReply(handler: () => Promise<DenyRuleList> | DenyRuleList): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "DenyRuleList", payload: encodeValue(toDenyRuleListCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceAddDenyRuleReply(handler: () => Promise<DenyRule> | DenyRule): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "DenyRule", payload: encodeValue(toDenyRuleCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceRemoveDenyRuleReply(handler: () => Promise<Empty> | Empty): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "Empty", payload: encodeValue(toEmptyCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceListClaimRulesReply(handler: () => Promise<ClaimRuleList> | ClaimRuleList): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "ClaimRuleList", payload: encodeValue(toClaimRuleListCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceSetClaimRuleReply(handler: () => Promise<ClaimRule> | ClaimRule): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "ClaimRule", payload: encodeValue(toClaimRuleCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceRemoveClaimRuleReply(handler: () => Promise<Empty> | Empty): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "Empty", payload: encodeValue(toEmptyCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceListUsersReply(handler: () => Promise<AccessUserPage> | AccessUserPage): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "AccessUserPage", payload: encodeValue(toAccessUserPageCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
+export async function encodeAccessServiceSetAdminReply(handler: () => Promise<UserProfile> | UserProfile): Promise<RpcReply> {
+  try {
+    const value = await handler();
+    return { variant: "UserProfile", payload: encodeValue(toUserProfileCborValue(value)) };
+  } catch (error) {
+    if (error instanceof ServiceErrorTypeRefusal) return { variant: "ServiceError", payload: encodeValue(toServiceErrorTypeCborValue(error.value)) };
+    throw error;
+  }
+}
+
 export function resolveRpcReply(service: string, op: string, variant: string | null | undefined, payload: Uint8Array): Uint8Array {
   if (service === "AuthService" && op === "begin-login") {
     switch (variant) {
@@ -2538,6 +2868,62 @@ export function resolveRpcReply(service: string, op: string, variant: string | n
   if (service === "IntegrationService" && op === "remove-trusted-domain") {
     switch (variant) {
       case "Empty": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "list-deny-rules") {
+    switch (variant) {
+      case "DenyRuleList": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "add-deny-rule") {
+    switch (variant) {
+      case "DenyRule": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "remove-deny-rule") {
+    switch (variant) {
+      case "Empty": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "list-claim-rules") {
+    switch (variant) {
+      case "ClaimRuleList": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "set-claim-rule") {
+    switch (variant) {
+      case "ClaimRule": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "remove-claim-rule") {
+    switch (variant) {
+      case "Empty": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "list-users") {
+    switch (variant) {
+      case "AccessUserPage": return payload;
+      case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
+      default: throw new Error(`invalid RPC reply variant ${variant}`);
+    }
+  }
+  if (service === "AccessService" && op === "set-admin") {
+    switch (variant) {
+      case "UserProfile": return payload;
       case "ServiceError": { const tree = decode(payload); throw new ServiceErrorTypeRefusal(fromServiceErrorTypeCborValue(tree)); }
       default: throw new Error(`invalid RPC reply variant ${variant}`);
     }

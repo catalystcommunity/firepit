@@ -69,7 +69,7 @@ const AppShell: ParentComponent = (props) => {
           <ThemeToggle />
           <NotificationBell />
           <Show when={session.user()?.roles.includes("admin")}>
-            <A href="/admin/categories" class="auth-state">Categories</A>
+            <A href="/admin/access" class="auth-state">Admin</A>
           </Show>
           <Suspense fallback={<span class="auth-state">…</span>}>
             {session.loading() ? (

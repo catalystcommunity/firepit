@@ -27,8 +27,8 @@ export interface SessionContextValue {
   loading: Accessor<boolean>;
   /** Set only for an *unexpected* whoami failure — never for "no session". */
   error: Accessor<string | null>;
-  /** Begin login for a linkkeys domain: begin-login, then send the browser to the returned IDP URL. */
-  login(domain: string): Promise<void>;
+  /** Begin login for `name@domain` or `domain`: begin-login, then send the browser to the returned IDP URL. */
+  login(identity: string): Promise<void>;
   /** Clear the session cookie server-side and reset local state. */
   logout(): Promise<void>;
   /** Re-run whoami (AuthCallback calls this after landing back from the IDP). */
@@ -58,7 +58,10 @@ export const SessionProvider: ParentComponent = (props) => {
     }
   };
 
-  const login = async (domain: string): Promise<void> => {
+  const login = async (identity: string): Promise<void> => {
+    const at = identity.lastIndexOf("@");
+    const username = identity.slice(0, Math.max(at, 0));
+    const domain = identity.slice(at + 1);
     const resp = await api.auth.beginLogin({ domain });
     // A real login leaves the SPA entirely (form POST to the linkkeys IDP,
     // which eventually posts back to /auth/callback) — this never returns in
@@ -72,11 +75,16 @@ export const SessionProvider: ParentComponent = (props) => {
     const form = document.createElement("form");
     form.method = "post";
     form.action = resp.redirectUrl;
-    const field = document.createElement("input");
-    field.type = "hidden";
-    field.name = "signed_request";
-    field.value = resp.signedRequest;
-    form.append(field);
+    const fields: Record<string, string> = { signed_request: resp.signedRequest };
+    // Only a hint: the identity provider fills in its login form with it.
+    if (username !== "") fields.username = username;
+    for (const [name, value] of Object.entries(fields)) {
+      const field = document.createElement("input");
+      field.type = "hidden";
+      field.name = name;
+      field.value = value;
+      form.append(field);
+    }
     document.body.append(form);
     form.submit();
   };

@@ -4,21 +4,21 @@ import { useSession } from "~/lib/session";
 
 const Login: Component = () => {
   const session = useSession();
-  const [domain, setDomain] = createSignal("");
+  const [identity, setIdentity] = createSignal("");
   const [submitting, setSubmitting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   const onSubmit = async (e: SubmitEvent): Promise<void> => {
     e.preventDefault();
-    const d = domain().trim();
-    if (d.length === 0) {
-      setError("Enter a linkkeys domain (the part after the @ in user@domain).");
+    const value = identity().trim();
+    if (value.length === 0) {
+      setError("Enter your linkkeys identity, for example you@example.com.");
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await session.login(d);
+      await session.login(value);
     } catch (err) {
       setError(errorMessage(err));
       setSubmitting(false);
@@ -28,16 +28,19 @@ const Login: Component = () => {
   return (
     <section class="login-page">
       <h2>Log in</h2>
-      <p>Enter your linkkeys domain — the part of your identity after the @ in user@domain.</p>
+      <p>Use your linkkeys identity from any domain. You sign in at your own domain, then come back here.</p>
       <form onSubmit={(e) => void onSubmit(e)}>
         <label>
-          Domain
+          Identity
           <input
             type="text"
-            placeholder="todandlorna.com"
-            value={domain()}
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck={false}
+            placeholder="you@example.com"
+            value={identity()}
             disabled={submitting()}
-            onInput={(e) => setDomain(e.currentTarget.value)}
+            onInput={(e) => setIdentity(e.currentTarget.value)}
           />
         </label>
         <button type="submit" disabled={submitting()}>

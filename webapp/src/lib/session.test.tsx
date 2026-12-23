@@ -94,13 +94,14 @@ describe("SessionProvider", () => {
     const getSession = renderSession();
     await waitFor(() => expect(getSession().loading()).toBe(false));
 
-    await getSession().login("example.com");
+    await getSession().login("ada@example.com");
 
+    expect(beginLogin).toHaveBeenCalledWith({ domain: "example.com" });
     expect(submit).toHaveBeenCalledOnce();
     const form = submit.mock.contexts[0] as HTMLFormElement;
     expect(form.method).toBe("post");
     expect(form.action).toBe("https://idp.example/auth/authorize");
-    expect(Object.fromEntries(new FormData(form))).toEqual({ signed_request: "signed-blob" });
+    expect(Object.fromEntries(new FormData(form))).toEqual({ signed_request: "signed-blob", username: "ada" });
     form.remove();
     submit.mockRestore();
   });

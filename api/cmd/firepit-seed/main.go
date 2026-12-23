@@ -59,6 +59,7 @@ func main() {
 	githubMappings := flag.Bool("github-mappings", false, "seed GitHub webhook mappings for firepit/csilgen/reactorcide (prod opt-in; see docs/OPERATING.md)")
 	flag.Var(&admins, "admin", "domain:user_id of a linkkeys identity to grant instance-admin (repeatable)")
 	flag.Var(&trustedDomains, "trusted-domain", "linkkeys identity domain to add to the instance trust list (repeatable)")
+	clearClaimRules := flag.Bool("clear-claim-rules", false, "remove every claim rule, to recover from a rule that nobody can meet")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "firepit-seed: unexpected argument: %s\n", flag.Arg(0))
@@ -66,13 +67,13 @@ func main() {
 		os.Exit(2)
 	}
 
-	if err := run(context.Background(), []string(admins), []string(trustedDomains), *demo, *githubMappings); err != nil {
+	if err := run(context.Background(), []string(admins), []string(trustedDomains), *demo, *githubMappings, *clearClaimRules); err != nil {
 		log.WithError(err).Error("firepit-seed failed")
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, adminSpecs, trustedDomainSpecs []string, demo, githubMappingsFlag bool) error {
+func run(ctx context.Context, adminSpecs, trustedDomainSpecs []string, demo, githubMappingsFlag, clearClaimRules bool) error {
 	dbURI := resolveDBURI()
 	log.WithField("db", redactDBURI(dbURI)).Info("firepit-seed: connecting")
 
@@ -108,6 +109,14 @@ func run(ctx context.Context, adminSpecs, trustedDomainSpecs []string, demo, git
 		if err := bootstrapAdmins(ctx, st, adminSpecs); err != nil {
 			return fmt.Errorf("bootstrapping admins: %w", err)
 		}
+	}
+
+	if clearClaimRules {
+		removed, err := st.DeleteAllClaimRules(ctx)
+		if err != nil {
+			return fmt.Errorf("removing claim rules: %w", err)
+		}
+		log.WithField("removed", removed).Info("firepit-seed: claim rules removed")
 	}
 
 	if len(trustedDomainSpecs) > 0 {

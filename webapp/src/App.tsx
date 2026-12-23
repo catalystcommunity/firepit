@@ -10,6 +10,7 @@ import Login from "~/pages/Login";
 import NotificationsPage from "~/pages/NotificationsPage";
 import SettingsPage from "~/pages/SettingsPage";
 import ThreadPage from "~/pages/ThreadPage";
+import AccessAdminPage from "~/pages/AccessAdminPage";
 import CategoryAdminPage from "~/pages/CategoryAdminPage";
 
 const App: Component = () => (
@@ -23,6 +24,7 @@ const App: Component = () => (
       <Route path="/notifications" component={NotificationsPage} />
       <Route path="/settings" component={SettingsPage} />
       <Route path="/admin/categories" component={CategoryAdminPage} />
+      <Route path="/admin/access" component={AccessAdminPage} />
     </Router>
   </SessionProvider>
 );

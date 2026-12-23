@@ -35,8 +35,8 @@ the ones marked **required**.
 | `FIREPIT_LINKKEYS_PKI_ALLOW_INVALID_CERTS` | `false` | Dev-only escape hatch for a self-signed RP. |
 | `FIREPIT_LINKKEYS_TCP_ADDR` | `""` | **Required** for the `tcp` transport. |
 | `FIREPIT_LINKKEYS_TCP_FINGERPRINTS` | `""` | Comma-separated fingerprints of the domain signing keys that the `tcp` transport accepts. If blank, Firepit reads them from the `_linkkeys` DNS record on each call. |
-| `FIREPIT_LINKKEYS_IDP_DOMAIN` | `""` | **Required** — the single linkkeys identity domain this instance's login flow accepts (v1 is single-IDP). First deployment: `linkkeys.todandlorna.com` (PLANDOC.md §1). |
-| `FIREPIT_LINKKEYS_IDP_URL` | `""` | **Required** — that IDP's browser-facing URL (`begin-login` redirects here). |
+| `FIREPIT_LINKKEYS_IDP_DOMAIN` | `""` | Optional. One identity domain whose IDP address comes from `FIREPIT_LINKKEYS_IDP_URL`, not from DNS. It does not limit who can sign in (§4, "Access rules"). |
+| `FIREPIT_LINKKEYS_IDP_URL` | `""` | Optional. The browser-facing URL of the IDP for `FIREPIT_LINKKEYS_IDP_DOMAIN`. |
 | `FIREPIT_APP_CALLBACK_URL` | `""` | **Required** — the absolute URL the IDP redirects back to: `https://<your-host>/auth/callback`. NOT a SPA route. |
 | `FIREPIT_SESSION_NONCE_SECRET` | *(random per-process)* | HMACs the login nonce. **Set this explicitly** for any deployment with more than one replica or that restarts often — an unset value works for a single dev process but a value that changes between two replicas (or across a restart) makes in-flight logins fail nonce verification. Not a secret an attacker can use to forge sessions on its own (see `api/internal/config/config.go`'s doc comment), but treat it as sensitive anyway. |
 | `FIREPIT_POST_LOGIN_REDIRECT_URL` | `/` | Where `GET /auth/callback` 302s the browser after minting a session cookie. |
@@ -116,12 +116,15 @@ standing vulnerability). Run this once, against the identity of whoever
 should hold the role:
 
 ```sh
-./tools.sh seed --admin todandlorna.com:tod
+./tools.sh seed --admin todandlorna.com:019d6ac9-58bf-7303-8a5a-e60fba633239
 ```
 
 `domain:user_id` is the linkkeys identity (the same `(linkkeys_domain,
-linkkeys_user_id)` pair the login flow upserts by) — **not** an email
-address or a display name. Splitting happens on the *first* colon, so a
+linkkeys_user_id)` pair the login flow upserts by). LinkKeys user ids are
+UUIDs. Do not use the login name, the handle, or an email address: a login
+never shows Firepit the login name, and a person can change the handle. If you
+use one of these, the command makes an administrator that nobody can sign in
+as. Splitting happens on the *first* colon, so a
 `user_id` containing its own colons round-trips correctly. This:
 
 1. Upserts a `users` row for that identity if none exists yet (the person
@@ -133,15 +136,18 @@ address or a display name. Splitting happens on the *first* colon, so a
    independent; pass it multiple times in one invocation to bootstrap
    several at once).
 
-**Caveat on identity fields**: `store.UpsertUser`'s documented behavior is
-that an *existing* user's `handle`/`display_name` are sticky — never
-silently overwritten by a later real login. Since this CLI path has no
-linkkeys claims to draw from, it invents a placeholder handle (slugified
-from `user_id`) and display name (title-cased from the same). That
-placeholder is what the admin will see everywhere in the UI **until** you
-give them a rename op (there is none in v1) — cosmetic, but worth knowing
-before you bootstrap someone under a `user_id` that doesn't read well as a
-handle.
+The new row has a placeholder handle and display name, which come from
+`user_id`. The first sign-in of that person replaces them with the real names.
+
+In a Helm deployment, put the same values in `seed.admins`. The seed job
+grants the role after each install and upgrade. It does not remove the role
+from people who are not in the list. After the first administrator signs in,
+use the Access page to grant or remove the role.
+
+### Remove claim rules — `--clear-claim-rules`
+
+This flag removes every claim rule (see "Access rules" in §4). Use it when a
+rule is wrong and no administrator can sign in to correct it.
 
 ### Trusted domains — `--trusted-domain domain` (repeatable)
 
@@ -163,9 +169,9 @@ job with these two domains. The job uses the API image and the existing
 database Secret. A failed job stays in the namespace so that an operator can
 read its logs. Helm removes a successful job.
 
-This setting changes Firepit reputation behavior only. It does not configure
-Linkkeys for a domain. Each domain must publish valid Linkkeys DNS records,
-and the configured identity provider must accept identities for that domain.
+This setting changes Firepit reputation behavior only. It does not control who
+can sign in, and it does not make the domain a trusted signer of claims. For
+those, see "Access rules" in §4.
 
 ### `--demo`
 
@@ -248,6 +254,37 @@ linkkeys RP process), the equivalent manual steps are the same three
 `linkkeys` CLI invocations against whatever RP instance
 `FIREPIT_LINKKEYS_PKI_URL` (or the `tcp` transport's
 `FIREPIT_LINKKEYS_TCP_ADDR`) points at.
+
+### Access rules
+
+A person from any domain that publishes linkkeys DNS records can sign in.
+Firepit sends the browser to the identity provider of that domain, and the RP
+verifies the result against the keys of that domain.
+`FIREPIT_LINKKEYS_IDP_DOMAIN` and `FIREPIT_LINKKEYS_IDP_URL` are optional: they
+replace the DNS lookup for one domain and do not limit who can sign in.
+
+An administrator changes who can sign in on the Access page (`/admin/access`,
+`AccessService`):
+
+- **Deny rules** stop an identity. Firepit checks them at sign-in and on each
+  request, so a ban also stops an open session. If you remove the rule, the
+  session works again. A denied person can still read, as any anonymous person
+  can. A pattern is one of these:
+  - `example.com`: that domain, but not its subdomains.
+  - `*.example.com`: each subdomain. `*` matches any run of characters.
+  - `<linkkeys user id>@example.com`: one person.
+
+  Firepit refuses a pattern that matches an administrator.
+- **Claim rules** name a claim that a person must have, an optional exact
+  value, and the domains that you trust to sign it. A person must meet every
+  rule. One valid signature from a trusted domain is sufficient. Firepit checks
+  the rules at sign-in only. When you save a rule, Firepit signs out everyone
+  except administrators, so that the rule applies to them too. If Firepit
+  cannot read or verify the claims, the sign-in fails.
+- Administrators are exempt from claim rules in Firepit. But the consent screen
+  of their identity provider still asks for the claim, and it can refuse to
+  continue without a value. Keep one administrator session open when you test
+  a new rule. To recover, use `--clear-claim-rules` (§3).
 
 **Local development note**: The `linkkeys-rp` service in
 `docker-compose.yaml` is disabled. A default `./tools.sh dev` session does
