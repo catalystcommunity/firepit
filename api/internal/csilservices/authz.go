@@ -13,21 +13,13 @@ import (
 // string constant rather than a generated type; every caller should go
 // through IsInstanceAdmin rather than comparing against this directly, so
 // the representation of "admin-ness" can change in one place later.
-const RoleAdmin = "admin"
+const RoleAdmin = store.RoleAdmin
 
 // IsInstanceAdmin reports whether user carries the instance-wide "admin"
 // role. A nil user (an anonymous caller — see reqctx.User) is never an
 // admin.
 func IsInstanceAdmin(user *store.User) bool {
-	if user == nil {
-		return false
-	}
-	for _, r := range user.Roles {
-		if r == RoleAdmin {
-			return true
-		}
-	}
-	return false
+	return user != nil && user.IsAdmin()
 }
 
 // BoardRole looks up userID's board_members role on boardID, returning

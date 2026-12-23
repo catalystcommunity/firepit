@@ -161,6 +161,8 @@ Before enabling this, confirm:
    The catalystsquad values also run an idempotent seed job after each install
    or upgrade. The job adds `todandlorna.com` and `catalystlinkkeys.com` to the
    Firepit trusted-domain list. It does not remove other trusted domains.
+   The job also grants the administrator role to each identity in
+   `seed.admins` (`<domain>:<linkkeys user id>`).
 
 4. **Gateway routes** are enabled in the values overlay
    (`gateway.enabled: true`); external-dns picks the HTTPRoute hostname up

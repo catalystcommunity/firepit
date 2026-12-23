@@ -3,6 +3,8 @@ package csilservices
 import (
 	"context"
 	"errors"
+	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/catalystcommunity/firepit/api/internal/config"
 	"github.com/catalystcommunity/firepit/api/internal/csil"
 	"github.com/catalystcommunity/firepit/api/internal/linkkeys"
+	"github.com/catalystcommunity/firepit/api/internal/store"
 )
 
 // --- handle/display-name derivation (pure, no I/O) ---
@@ -130,63 +133,140 @@ func TestBuildPKIClient(t *testing.T) {
 // --- BeginLogin / CompleteLogin flow (via a fake PKIClient; no store/DB) ---
 
 type fakePKI struct {
-	signRequestFn     func(callbackURL, nonce string) (string, error)
+	signRequestFn     func(callbackURL, nonce string, claims linkkeys.ClaimRequest) (string, error)
 	decryptTokenFn    func(string) (string, error)
 	verifyAssertionFn func(string, string) (*linkkeys.Assertion, error)
 }
 
-func (f *fakePKI) SignRequest(callbackURL, nonce string) (string, error) {
-	return f.signRequestFn(callbackURL, nonce)
+func (f *fakePKI) SignRequest(callbackURL, nonce string, claims linkkeys.ClaimRequest) (string, error) {
+	return f.signRequestFn(callbackURL, nonce, claims)
 }
 func (f *fakePKI) DecryptToken(tok string) (string, error) { return f.decryptTokenFn(tok) }
 func (f *fakePKI) VerifyAssertion(signed, domain string) (*linkkeys.Assertion, error) {
 	return f.verifyAssertionFn(signed, domain)
 }
 
+type fakeRules struct {
+	deny   []store.DenyRule
+	claims []store.ClaimRule
+}
+
+func (f fakeRules) IsDenied(_ context.Context, domain, userID string) (bool, error) {
+	return store.AnyDenies(f.deny, domain, userID), nil
+}
+func (f fakeRules) ListClaimRules(context.Context) ([]store.ClaimRule, error) { return f.claims, nil }
+
 func TestBeginLogin(t *testing.T) {
-	baseOpts := LoginOptions{IDPDomain: "idp.example", NonceSecret: []byte("secret")}
-
-	t.Run("rejects an empty domain", func(t *testing.T) {
-		svc := &authService{pki: &fakePKI{}, opts: baseOpts, idpURL: "https://idp.example", callbackURL: "https://app/callback"}
-		_, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: ""})
-		requireAppErrCode(t, err, CodeValidation)
-	})
-
-	t.Run("rejects a domain other than the configured IDP domain", func(t *testing.T) {
-		svc := &authService{pki: &fakePKI{}, opts: baseOpts, idpURL: "https://idp.example", callbackURL: "https://app/callback"}
-		_, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: "someone-elses-idp.example"})
-		requireAppErrCode(t, err, CodeValidation)
-	})
-
-	t.Run("returns Internal when the PKI client is unconfigured", func(t *testing.T) {
-		svc := &authService{pki: nil, opts: baseOpts}
-		_, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: "idp.example"})
-		requireAppErrCode(t, err, CodeInternal)
-	})
-
-	t.Run("happy path mints a nonce and returns the IDP form target and signed request", func(t *testing.T) {
-		var gotNonce string
-		pki := &fakePKI{signRequestFn: func(callbackURL, nonce string) (string, error) {
-			require.Equal(t, "https://app/callback", callbackURL)
-			gotNonce = nonce
+	dns := map[string]string{
+		"_linkkeys.friends.example":      "v=lk1 fp=aa",
+		"_linkkeys_apis.friends.example": "v=lk1 tcp=id.friends.example https=id.friends.example/lk",
+		"_linkkeys.down.example":         "",
+	}
+	opts := LoginOptions{
+		IDPDomain: "idp.example", IDPURL: "https://login.idp.example", NonceSecret: []byte("secret"),
+		LookupTXT: func(name string) ([]string, error) {
+			txt, ok := dns[name]
+			if !ok {
+				return nil, &net.DNSError{Name: name, IsNotFound: true}
+			}
+			if txt == "" {
+				return nil, &net.DNSError{Name: name, IsTimeout: true}
+			}
+			return []string{txt}, nil
+		},
+	}
+	begin := func(domain string, rules fakeRules, pki PKIClient) (csil.BeginLoginResponse, error) {
+		svc := &authService{store: rules, pki: pki, opts: opts, callbackURL: "https://app/callback"}
+		return svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: domain})
+	}
+	signs := func(sign func(callbackURL, nonce string, claims linkkeys.ClaimRequest)) PKIClient {
+		return &fakePKI{signRequestFn: func(callbackURL, nonce string, claims linkkeys.ClaimRequest) (string, error) {
+			sign(callbackURL, nonce, claims)
 			return "signed-request-blob", nil
 		}}
-		svc := &authService{pki: pki, opts: baseOpts, idpURL: "https://idp.example", callbackURL: "https://app/callback"}
-		resp, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: "idp.example"})
-		require.NoError(t, err)
-		require.Equal(t, "https://idp.example/auth/authorize", resp.RedirectUrl)
-		require.NotNil(t, resp.SignedRequest)
-		require.Equal(t, "signed-request-blob", *resp.SignedRequest)
-		require.NotEmpty(t, gotNonce)
-		require.NoError(t, linkkeys.VerifyNonce(baseOpts.NonceSecret, gotNonce))
-	})
+	}
 
-	t.Run("wraps an RP sign-request failure as Internal", func(t *testing.T) {
-		pki := &fakePKI{signRequestFn: func(string, string) (string, error) { return "", errors.New("rp unreachable") }}
-		svc := &authService{pki: pki, opts: baseOpts, idpURL: "https://idp.example", callbackURL: "https://app/callback"}
-		_, err := svc.BeginLogin(context.Background(), csil.BeginLoginRequest{Domain: "idp.example"})
+	for _, domain := range []string{"", "localhost", "a b.example", "evil.example/path", "user@friends.example"} {
+		t.Run("rejects the malformed domain "+domain, func(t *testing.T) {
+			_, err := begin(domain, fakeRules{}, &fakePKI{})
+			requireAppErrCode(t, err, CodeValidation)
+		})
+	}
+	t.Run("rejects a domain without linkkeys records", func(t *testing.T) {
+		_, err := begin("nothing.example", fakeRules{}, &fakePKI{})
+		requireAppErrCode(t, err, CodeValidation)
+	})
+	t.Run("a DNS failure is not the user's mistake", func(t *testing.T) {
+		_, err := begin("down.example", fakeRules{}, &fakePKI{})
 		requireAppErrCode(t, err, CodeInternal)
 	})
+	t.Run("returns Internal when the PKI client is unconfigured", func(t *testing.T) {
+		_, err := begin("idp.example", fakeRules{}, nil)
+		requireAppErrCode(t, err, CodeInternal)
+	})
+	t.Run("rejects a denied domain before the redirect", func(t *testing.T) {
+		_, err := begin("Friends.example", fakeRules{deny: []store.DenyRule{{Pattern: "friends.example"}}}, &fakePKI{})
+		requireAppErrCode(t, err, CodeForbidden)
+	})
+
+	t.Run("sends any domain to its own IDP, with a nonce for that domain", func(t *testing.T) {
+		for domain, target := range map[string]string{
+			"Friends.example": "https://id.friends.example/lk/auth/authorize",
+			"idp.example":     "https://login.idp.example/auth/authorize",
+		} {
+			var gotNonce, gotCallback string
+			resp, err := begin(domain, fakeRules{}, signs(func(callbackURL, nonce string, claims linkkeys.ClaimRequest) {
+				gotCallback, gotNonce = callbackURL, nonce
+				require.Equal(t, linkkeys.ClaimRequest{Optional: []string{"handle", "display_name"}}, claims)
+			}))
+			require.NoError(t, err)
+			require.Equal(t, target, resp.RedirectUrl)
+			require.Equal(t, "signed-request-blob", *resp.SignedRequest)
+			lower := strings.ToLower(domain)
+			require.Equal(t, "https://app/callback?domain="+lower, gotCallback)
+			require.NoError(t, linkkeys.VerifyNonce(opts.NonceSecret, gotNonce, lower))
+			require.Error(t, linkkeys.VerifyNonce(opts.NonceSecret, gotNonce, "other.example"))
+		}
+	})
+	t.Run("requires the claims that have a rule", func(t *testing.T) {
+		rules := fakeRules{claims: []store.ClaimRule{{ClaimType: "email"}, {ClaimType: "handle"}}}
+		_, err := begin("friends.example", rules, signs(func(_, _ string, claims linkkeys.ClaimRequest) {
+			require.Equal(t, linkkeys.ClaimRequest{Required: []string{"email", "handle"}, Optional: []string{"display_name"}}, claims)
+		}))
+		require.NoError(t, err)
+	})
+	t.Run("wraps an RP sign-request failure as Internal", func(t *testing.T) {
+		pki := &fakePKI{signRequestFn: func(string, string, linkkeys.ClaimRequest) (string, error) { return "", errors.New("rp unreachable") }}
+		_, err := begin("idp.example", fakeRules{}, pki)
+		requireAppErrCode(t, err, CodeInternal)
+	})
+}
+
+func TestClaimRuleMet(t *testing.T) {
+	yes := "true"
+	home := store.ClaimRule{ClaimType: "email", TrustHomeDomain: true}
+	age := store.ClaimRule{ClaimType: "age_over_21", ExpectedValue: &yes, TrustedSigners: store.StringArray{"gov.example"}}
+	claim := func(claimType, value string, signers ...string) []linkkeys.VerifiedClaim {
+		return []linkkeys.VerifiedClaim{{Type: claimType, Value: value, Signers: signers}}
+	}
+	for name, tc := range map[string]struct {
+		rule   store.ClaimRule
+		claims []linkkeys.VerifiedClaim
+		want   bool
+	}{
+		"home domain signed":              {home, claim("email", "a@b.example", "me.example"), true},
+		"another domain signed":           {home, claim("email", "a@b.example", "evil.example"), false},
+		"no valid signature":              {home, claim("email", "a@b.example"), false},
+		"no claim":                        {home, nil, false},
+		"trusted signer, expected value":  {age, claim("age_over_21", "true", "me.example", "gov.example"), true},
+		"trusted signer, other value":     {age, claim("age_over_21", "false", "gov.example"), false},
+		"home domain is not trusted here": {age, claim("age_over_21", "true", "me.example"), false},
+		"other claim type":                {age, claim("age_over_18", "true", "gov.example"), false},
+		"value and signer from different claims": {age, append(
+			claim("age_over_21", "true", "me.example"), claim("age_over_21", "false", "gov.example")...), false},
+	} {
+		t.Run(name, func(t *testing.T) { require.Equal(t, tc.want, claimRuleMet(tc.rule, "me.example", tc.claims)) })
+	}
 }
 
 func requireAppErrCode(t *testing.T, err error, want uint64) {

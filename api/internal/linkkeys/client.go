@@ -50,6 +50,13 @@ type Assertion struct {
 	AuthorizedClaims []string `json:"authorized_claims,omitempty"`
 }
 
+// ClaimRequest is the claim types that a sign-in asks for. The identity
+// provider does not let a person continue without a Required one.
+type ClaimRequest struct {
+	Required []string
+	Optional []string
+}
+
 // New builds a Client. allowInvalidCerts skips TLS verification — only for
 // dev clusters with self-signed RP certs.
 func New(baseURL, apiKey string, allowInvalidCerts bool) *Client {
@@ -66,8 +73,8 @@ func New(baseURL, apiKey string, allowInvalidCerts bool) *Client {
 
 // SignRequest asks the RP to sign an AuthRequest bound to callbackURL +
 // nonce. The returned signed_request is base64url and gets appended to the
-// IDP authorize redirect.
-func (c *Client) SignRequest(callbackURL, nonce string) (string, error) {
+// IDP authorize redirect. This legacy transport cannot ask for claims.
+func (c *Client) SignRequest(callbackURL, nonce string, _ ClaimRequest) (string, error) {
 	var out struct {
 		SignedRequest string `json:"signed_request"`
 	}

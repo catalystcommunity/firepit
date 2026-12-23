@@ -23,6 +23,9 @@ database:
 
 seed:
   enabled: true
+  admins:
+    # tod@todandlorna.com
+    - "todandlorna.com:019d6ac9-58bf-7303-8a5a-e60fba633239"
   trustedDomains:
     - todandlorna.com
     - catalystlinkkeys.com
@@ -41,6 +44,8 @@ linkkeys:
   # below); it talks to the existing instance over CSIL-RPC/TCP. The
   # server proves a catalystsquad.com domain key. tcpFingerprints is not set,
   # so firepit reads the accepted keys from DNS and follows key rotations.
+  # People from every other linkkeys domain can sign in too: idpDomain and
+  # idpUrl only save the DNS lookup for this one.
   idpDomain: "catalystsquad.com"
   idpUrl: "https://linkkeys.catalystsquad.com"
   transport: "tcp"

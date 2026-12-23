@@ -1,6 +1,7 @@
 import { Navigate } from "@solidjs/router";
 import { createEffect, createResource, createSignal, For, Show, type Component } from "solid-js";
 import type { Board, Category } from "~/gen/types.gen";
+import AdminNav from "~/components/AdminNav";
 import { api } from "~/lib/api";
 import { useSession } from "~/lib/session";
 
@@ -153,10 +154,10 @@ const CategoryAdminPage: Component = () => {
   };
 
   return (
-    <Show when={session.user()?.roles.includes("admin")} fallback={<Navigate href="/" />}>
+    <Show when={session.loading() || session.user()?.roles.includes("admin")} fallback={<Navigate href="/" />}>
       <section class="settings-page">
         <header>
-          <p class="eyebrow">Administration</p>
+          <AdminNav />
           <h1>Categories</h1>
           <p>Configure board topics and optional cross-board threads.</p>
         </header>

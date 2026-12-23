@@ -1190,3 +1190,181 @@ func (c *IntegrationClient) ListTrustedDomains(ctx context.Context, req Empty) (
 	}
 	return value, nil
 }
+
+// AccessClient is a typed client for the AccessService service. The client owns
+// (de)serialization via the generated codec; the transport only moves bytes.
+type AccessClient struct {
+	transport Transport
+}
+
+func NewAccessClient(transport Transport) *AccessClient {
+	return &AccessClient{transport: transport}
+}
+
+func (c *AccessClient) ListDenyRules(ctx context.Context, req Empty) (DenyRuleList, error) {
+	var csilZero DenyRuleList
+	csilReq, csilErr := EncodeEmpty(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "list-deny-rules", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "list-deny-rules", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeDenyRuleList(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) AddDenyRule(ctx context.Context, req AddDenyRuleRequest) (DenyRule, error) {
+	var csilZero DenyRule
+	csilReq, csilErr := EncodeAddDenyRuleRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "add-deny-rule", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "add-deny-rule", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeDenyRule(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) RemoveDenyRule(ctx context.Context, req DenyRuleID) (Empty, error) {
+	var csilZero Empty
+	csilReq, csilErr := EncodeAccessRemoveDenyRuleRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "remove-deny-rule", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "remove-deny-rule", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmpty(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) ListClaimRules(ctx context.Context, req Empty) (ClaimRuleList, error) {
+	var csilZero ClaimRuleList
+	csilReq, csilErr := EncodeEmpty(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "list-claim-rules", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "list-claim-rules", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeClaimRuleList(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) SetClaimRule(ctx context.Context, req SetClaimRuleRequest) (ClaimRule, error) {
+	var csilZero ClaimRule
+	csilReq, csilErr := EncodeSetClaimRuleRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "set-claim-rule", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "set-claim-rule", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeClaimRule(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) RemoveClaimRule(ctx context.Context, req ClaimRuleID) (Empty, error) {
+	var csilZero Empty
+	csilReq, csilErr := EncodeAccessRemoveClaimRuleRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "remove-claim-rule", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "remove-claim-rule", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeEmpty(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) ListUsers(ctx context.Context, req ListUsersRequest) (AccessUserPage, error) {
+	var csilZero AccessUserPage
+	csilReq, csilErr := EncodeListUsersRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "list-users", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "list-users", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeAccessUserPage(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
+func (c *AccessClient) SetAdmin(ctx context.Context, req SetAdminRequest) (UserProfile, error) {
+	var csilZero UserProfile
+	csilReq, csilErr := EncodeSetAdminRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "AccessService", "set-admin", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("AccessService", "set-admin", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeUserProfile(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}

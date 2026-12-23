@@ -74,6 +74,10 @@ database:
 # -----------------------------------------------------------------------
 seed:
   enabled: false
+  # Instance administrators, as "<domain>:<linkkeys user id>". The user id is
+  # the UUID of the account, not the login name or the handle. The job only
+  # grants the role: to remove an administrator, use the Access page.
+  admins: []
   trustedDomains: []
 
 # -----------------------------------------------------------------------
@@ -108,9 +112,8 @@ api:
 linkkeys:
   # This firepit instance's own relying-party domain identity.
   domain: ""
-  # The IDP users log in against. First deployment: linkkeys.todandlorna.com
-  # (PLANDOC.md §2/§9); a later deploy (e.g. catalystsquad.com) would point
-  # at linkkeys.catalystsquad.com instead.
+  # Optional: the IDP address for one identity domain, in place of its DNS
+  # records. People from every other linkkeys domain can sign in too.
   idpDomain: ""
   idpUrl: ""
   transport: "tcp" # Use "http" only with a legacy JSON PKI adapter.

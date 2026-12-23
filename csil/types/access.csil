@@ -1,0 +1,109 @@
+;; Types for AccessService (admin-only): who can sign in to this instance.
+;;
+;; Every linkkeys identity can sign in unless a deny rule matches it. Claim
+;; rules add conditions: each rule names one claim and the domains that this
+;; instance trusts to sign it.
+;;
+;; Uses the shared names from common.csil and auth.csil. See the include
+;; note in auth.csil.
+
+DenyRuleID = text
+
+ClaimRuleID = text
+
+;;; One ban. Someone who matches a deny rule cannot sign in, and their open
+;;; sessions stop at the next request.
+DenyRule = {
+    @receive-only
+    id: DenyRuleID,
+
+    ;;; "example.com" matches that domain only. "*" matches any run of
+    ;;; characters, so "*.example.com" matches each subdomain.
+    ;;; "<linkkeys user id>@example.com" matches one identity.
+    pattern: text .size (1..512),
+
+    ;;; Note for the administrators. The denied person does not see it.
+    ? reason: text .size (0..500),
+
+    @receive-only
+    created_by: UserID,
+
+    @receive-only
+    created_at: timestamp
+}
+
+DenyRuleList = {
+    rules: [* DenyRule]
+}
+
+AddDenyRuleRequest = {
+    pattern: text .size (1..512),
+    ? reason: text .size (0..500)
+}
+
+;;; A claim that each person must present at sign-in. When there is more
+;;; than one rule, all of them apply. Administrators are exempt, so that a
+;;; wrong rule cannot lock them out.
+ClaimRule = {
+    @receive-only
+    id: ClaimRuleID,
+
+    ;;; The linkkeys claim type, for example "email" or "age_over_21".
+    claim_type: text .size (1..128),
+
+    ;;; The exact value that the claim must have. Absent accepts any value.
+    ? expected_value: text .size (1..500),
+
+    ;;; Accept a signature from the home domain of the person.
+    trust_home_domain: bool,
+
+    ;;; Other domains whose signature is accepted. One signature from a
+    ;;; trusted domain is sufficient.
+    trusted_signers: [* text],
+
+    @receive-only
+    created_by: UserID,
+
+    @receive-only
+    created_at: timestamp
+}
+
+ClaimRuleList = {
+    rules: [* ClaimRule]
+}
+
+;;; Create the rule for a claim type, or replace it.
+SetClaimRuleRequest = {
+    claim_type: text .size (1..128),
+    ? expected_value: text .size (1..500),
+    trust_home_domain: bool,
+    trusted_signers: [* text]
+}
+
+;;; A person as the administrators see them.
+AccessUser = {
+    profile: UserProfile,
+
+    ;;; The stable linkkeys user id. With the domain, it is the identity.
+    linkkeys_user_id: text,
+
+    ;;; True when a deny rule matches this person.
+    denied: bool
+}
+
+ListUsersRequest = {
+    ;;; Match part of the handle, display name, domain, or linkkeys user id.
+    ? query: text .size (0..200),
+    ? cursor: PageCursor,
+    ? limit: uint
+}
+
+AccessUserPage = {
+    users: [* AccessUser],
+    ? next_cursor: PageCursor
+}
+
+SetAdminRequest = {
+    user_id: UserID,
+    admin: bool
+}

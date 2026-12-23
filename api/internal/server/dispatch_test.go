@@ -28,6 +28,7 @@ func testServices() Services {
 		Read:         csilservices.NewReadService(st),
 		Notification: csilservices.NewNotificationService(st),
 		Integration:  csilservices.NewIntegrationService(st),
+		Access:       csilservices.NewAccessService(st),
 	}
 }
 

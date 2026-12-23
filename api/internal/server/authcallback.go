@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
 	regularrp "github.com/catalystcommunity/linkkeys/sdks/regular-rp/go"
@@ -43,11 +44,12 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := csilservices.CompleteLogin(r.Context(), s.store, pki, csilservices.NewLoginOptions(s.cfg), encryptedToken)
+	result, err := csilservices.CompleteLogin(r.Context(), s.store, pki, csilservices.NewLoginOptions(s.cfg),
+		r.URL.Query().Get(csilservices.CallbackDomainParam), encryptedToken)
 	if err != nil {
 		status, msg := authCallbackErrorResponse(err)
 		log.WithError(err).Info("auth callback failed")
-		http.Error(w, msg, status)
+		writeLoginError(w, status, msg)
 		return
 	}
 
@@ -68,6 +70,23 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
+// loginErrorPage is what a person sees when the sign-in is refused. The
+// browser is on this URL after a form POST from the IDP, so the SPA is not
+// loaded.
+var loginErrorPage = template.Must(template.New("login-error").Parse(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in failed</title>
+<style>:root{color-scheme:light dark}body{font:1rem/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.25rem}</style>
+</head><body><h1>Sign-in failed</h1><p>{{.}}</p><p><a href="/login">Try again</a> or <a href="/">read without an account</a>.</p></body></html>
+`))
+
+func writeLoginError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = loginErrorPage.Execute(w, msg)
+}
+
 // authCallbackErrorResponse maps a CompleteLogin failure to an HTTP status +
 // safe-to-show message: an *AppError's Code names an EXPECTED failure mode
 // (bad token, bad nonce, expired assertion, ...) that's fine to surface
@@ -81,6 +100,8 @@ func authCallbackErrorResponse(err error) (int, string) {
 		switch appErr.Code {
 		case csilservices.CodeUnauthenticated:
 			return http.StatusUnauthorized, appErr.Message
+		case csilservices.CodeForbidden:
+			return http.StatusForbidden, appErr.Message
 		case csilservices.CodeValidation:
 			return http.StatusBadRequest, appErr.Message
 		default:

@@ -169,6 +169,8 @@ export type UserKind = "human" | "system";
 export interface BeginLoginRequest {
   /**
    * The linkkeys domain to authenticate against (e.g. "todandlorna.com").
+   * Any domain that publishes linkkeys DNS records is valid, unless an
+   * administrator denied it.
    */
   domain: string;
 }
@@ -867,6 +869,115 @@ export interface DeleteCategoryRequest {
   removeFromPosts: boolean;
 }
 
+export type DenyRuleID = string;
+
+export type ClaimRuleID = string;
+
+/**
+ * One ban. Someone who matches a deny rule cannot sign in, and their open
+ * sessions stop at the next request.
+ */
+export interface DenyRule {
+  id: DenyRuleID;
+  /**
+   * "example.com" matches that domain only. "*" matches any run of
+   * characters, so "*.example.com" matches each subdomain.
+   * "<linkkeys user id>@example.com" matches one identity.
+   */
+  pattern: string;
+  /**
+   * Note for the administrators. The denied person does not see it.
+   */
+  reason?: string;
+  createdBy: UserID;
+  createdAt: Date;
+}
+
+export interface DenyRuleList {
+  rules: DenyRule[];
+}
+
+export interface AddDenyRuleRequest {
+  pattern: string;
+  reason?: string;
+}
+
+/**
+ * A claim that each person must present at sign-in. When there is more
+ * than one rule, all of them apply. Administrators are exempt, so that a
+ * wrong rule cannot lock them out.
+ */
+export interface ClaimRule {
+  id: ClaimRuleID;
+  /**
+   * The linkkeys claim type, for example "email" or "age_over_21".
+   */
+  claimType: string;
+  /**
+   * The exact value that the claim must have. Absent accepts any value.
+   */
+  expectedValue?: string;
+  /**
+   * Accept a signature from the home domain of the person.
+   */
+  trustHomeDomain: boolean;
+  /**
+   * Other domains whose signature is accepted. One signature from a
+   * trusted domain is sufficient.
+   */
+  trustedSigners: string[];
+  createdBy: UserID;
+  createdAt: Date;
+}
+
+export interface ClaimRuleList {
+  rules: ClaimRule[];
+}
+
+/**
+ * Create the rule for a claim type, or replace it.
+ */
+export interface SetClaimRuleRequest {
+  claimType: string;
+  expectedValue?: string;
+  trustHomeDomain: boolean;
+  trustedSigners: string[];
+}
+
+/**
+ * A person as the administrators see them.
+ */
+export interface AccessUser {
+  profile: UserProfile;
+  /**
+   * The stable linkkeys user id. With the domain, it is the identity.
+   */
+  linkkeysUserId: string;
+  /**
+   * True when a deny rule matches this person.
+   */
+  denied: boolean;
+}
+
+export interface ListUsersRequest {
+  /**
+   * Match part of the handle, display name, domain, or linkkeys user id.
+   */
+  query?: string;
+  cursor?: PageCursor;
+  limit?: number;
+}
+
+export interface AccessUserPage {
+  users: AccessUser[];
+  nextCursor?: PageCursor;
+}
+
+export interface SetAdminRequest {
+  userId: UserID;
+  admin: boolean;
+}
+
 export function validateBeginLoginRequest(value: BeginLoginRequest): string[] {
   const errors: string[] = [];
   if (value.domain.length < 1 || value.domain.length > 253) errors.push("domain: length must be between 1 and 253");
@@ -1043,6 +1154,50 @@ export function validateUpdateCategoryRequest(value: UpdateCategoryRequest): str
   }
   if (value.description !== undefined) {
     if (value.description.length < 0 || value.description.length > 500) errors.push("description: length must be between 0 and 500");
+  }
+  return errors;
+}
+
+export function validateDenyRule(value: DenyRule): string[] {
+  const errors: string[] = [];
+  if (value.pattern.length < 1 || value.pattern.length > 512) errors.push("pattern: length must be between 1 and 512");
+  if (value.reason !== undefined) {
+    if (value.reason.length < 0 || value.reason.length > 500) errors.push("reason: length must be between 0 and 500");
+  }
+  return errors;
+}
+
+export function validateAddDenyRuleRequest(value: AddDenyRuleRequest): string[] {
+  const errors: string[] = [];
+  if (value.pattern.length < 1 || value.pattern.length > 512) errors.push("pattern: length must be between 1 and 512");
+  if (value.reason !== undefined) {
+    if (value.reason.length < 0 || value.reason.length > 500) errors.push("reason: length must be between 0 and 500");
+  }
+  return errors;
+}
+
+export function validateClaimRule(value: ClaimRule): string[] {
+  const errors: string[] = [];
+  if (value.claimType.length < 1 || value.claimType.length > 128) errors.push("claimType: length must be between 1 and 128");
+  if (value.expectedValue !== undefined) {
+    if (value.expectedValue.length < 1 || value.expectedValue.length > 500) errors.push("expectedValue: length must be between 1 and 500");
+  }
+  return errors;
+}
+
+export function validateSetClaimRuleRequest(value: SetClaimRuleRequest): string[] {
+  const errors: string[] = [];
+  if (value.claimType.length < 1 || value.claimType.length > 128) errors.push("claimType: length must be between 1 and 128");
+  if (value.expectedValue !== undefined) {
+    if (value.expectedValue.length < 1 || value.expectedValue.length > 500) errors.push("expectedValue: length must be between 1 and 500");
+  }
+  return errors;
+}
+
+export function validateListUsersRequest(value: ListUsersRequest): string[] {
+  const errors: string[] = [];
+  if (value.query !== undefined) {
+    if (value.query.length < 0 || value.query.length > 200) errors.push("query: length must be between 0 and 200");
   }
   return errors;
 }

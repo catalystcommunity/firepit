@@ -41,25 +41,26 @@ var (
 	ErrNonceExpired = errors.New("linkkeys: login nonce has expired")
 )
 
-// MintNonce returns a fresh self-verifying nonce valid for NonceTTL.
-func MintNonce(secret []byte) string {
+// MintNonce returns a fresh self-verifying nonce valid for NonceTTL. It is
+// good only for a login at domain.
+func MintNonce(secret []byte, domain string) string {
 	body := make([]byte, nonceRandLen+nonceExpLen)
 	_, _ = rand.Read(body[:nonceRandLen])
 	exp := time.Now().UTC().Add(NonceTTL).Unix()
 	binary.BigEndian.PutUint64(body[nonceRandLen:], uint64(exp))
-	mac := nonceMAC(secret, body)
+	mac := nonceMAC(secret, body, domain)
 	return base64.RawURLEncoding.EncodeToString(append(body, mac...))
 }
 
 // VerifyNonce checks a nonce's HMAC and expiry. Returns nil when the nonce
-// is one we minted and is still fresh.
-func VerifyNonce(secret []byte, nonce string) error {
+// is one we minted for domain and is still fresh.
+func VerifyNonce(secret []byte, nonce, domain string) error {
 	raw, err := base64.RawURLEncoding.DecodeString(nonce)
 	if err != nil || len(raw) != nonceRawLen {
 		return ErrNonceInvalid
 	}
 	body, mac := raw[:nonceRandLen+nonceExpLen], raw[nonceRandLen+nonceExpLen:]
-	if !hmac.Equal(nonceMAC(secret, body), mac) {
+	if !hmac.Equal(nonceMAC(secret, body, domain), mac) {
 		return ErrNonceInvalid
 	}
 	exp := int64(binary.BigEndian.Uint64(body[nonceRandLen:]))
@@ -69,9 +70,10 @@ func VerifyNonce(secret []byte, nonce string) error {
 	return nil
 }
 
-func nonceMAC(secret, body []byte) []byte {
+func nonceMAC(secret, body []byte, domain string) []byte {
 	m := hmac.New(sha256.New, secret)
 	m.Write([]byte("firepit-login-nonce\x00")) // domain separation from any other HMAC use of the secret
-	m.Write(body)
+	m.Write(body)                              // fixed length, so the domain that follows is unambiguous
+	m.Write([]byte(domain))
 	return m.Sum(nil)
 }

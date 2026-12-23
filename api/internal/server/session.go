@@ -61,8 +61,8 @@ func sessionMiddleware(st *store.Store) func(http.Handler) http.Handler {
 
 // lookupSessionUser resolves a raw session token to its owning user and
 // session row, or (nil, nil) if there's no valid session for it (missing,
-// unknown, or expired — see store.Store.LookupSession) or the session's
-// user row is itself gone. Every failure path here is logged at debug level
+// unknown, or expired — see store.Store.LookupSession), the session's
+// user row is itself gone, or a deny rule matches the user. Every failure path here is logged at debug level
 // and returns nil rather than propagating an error: by design, callers
 // treat "no user" as anonymous, not as a fault.
 func lookupSessionUser(ctx context.Context, st *store.Store, rawToken string) (*store.User, *store.Session) {
@@ -76,6 +76,16 @@ func lookupSessionUser(ctx context.Context, st *store.Store, rawToken string) (*
 	user, err := st.GetUser(ctx, sess.UserID)
 	if err != nil {
 		log.WithError(err).WithField("user_id", sess.UserID).Debug("session referenced a missing user")
+		return nil, nil
+	}
+	// Check on each request, so that a ban also stops an open session. If the
+	// rules cannot be read, the caller is anonymous.
+	denied, err := st.IsDenied(ctx, user.LinkkeysDomain, user.LinkkeysUserID)
+	if err != nil {
+		log.WithError(err).Error("reading deny rules failed; treating the caller as anonymous")
+		return nil, nil
+	}
+	if denied {
 		return nil, nil
 	}
 	return user, sess

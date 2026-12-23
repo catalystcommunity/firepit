@@ -82,7 +82,7 @@ func TestTCPClient_SignRequest_RoundTrip(t *testing.T) {
 		b, _ := cbor.Marshal(map[string]string{"signed_request": "signed:" + in["callback_url"].(string) + ":" + in["nonce"].(string)})
 		return transport.Reply("RpSignResponse", b)
 	})
-	got, err := srv.client(t).SignRequest("https://app/callback", "nonce-123")
+	got, err := srv.client(t).SignRequest("https://app/callback", "nonce-123", ClaimRequest{})
 	if err != nil {
 		t.Fatalf("SignRequest: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestTCPClient_SignRequest_RejectsErrorAndUnknownVariant(t *testing.T) {
 				payload, _ := cbor.Marshal(map[string]any{"code": 2, "message": "application mismatch"})
 				return transport.Reply(variant, payload)
 			})
-			_, err := srv.client(t).SignRequest("https://app/callback", "n")
+			_, err := srv.client(t).SignRequest("https://app/callback", "n", ClaimRequest{})
 			if err == nil {
 				t.Fatalf("accepted %s", variant)
 			}
@@ -171,12 +171,69 @@ func TestTCPClient_FetchUserInfo_RoundTrip(t *testing.T) {
 		}
 		return transport.Reply("UserInfo", b)
 	})
-	info, err := srv.client(t).FetchUserInfo("tok", "") // empty domain falls back to client domain
+	info, err := srv.client(t).FetchUserInfo("tok", testDomain, "https://idp.example")
 	if err != nil {
 		t.Fatalf("FetchUserInfo: %v", err)
 	}
 	if info.DisplayName != "Ada Lovelace" || info.ClaimValues()["email"] != "ada@example.com" {
 		t.Fatalf("user info decoded wrong: %+v", info)
+	}
+}
+
+func TestTCPClient_SignRequest_AsksForClaims(t *testing.T) {
+	t.Parallel()
+	srv := startFakeRP(t, func(req *transport.RpcRequest) transport.HandlerOutcome {
+		in, err := rpapi.DecodeRpSignRequest(req.Payload)
+		if err != nil || !reflect.DeepEqual(in.RequestedClaims, &rpapi.ClaimRequest{
+			Required: []rpapi.RequestedClaim{
+				{ClaimType: "email", Datatype: rpapi.ClaimValueTypeEmail},
+				{ClaimType: "age_over_21", Datatype: rpapi.ClaimValueTypeBool},
+			},
+			Optional: []rpapi.RequestedClaim{{ClaimType: "handle", Datatype: rpapi.ClaimValueTypeText}},
+		}) {
+			return transport.Transport(transport.StatusInternal, "unexpected requested claims")
+		}
+		b, _ := rpapi.EncodeRpSignResponse(rpapi.RpSignResponse{SignedRequest: "x"})
+		return transport.Reply("RpSignResponse", b)
+	})
+	if _, err := srv.client(t).SignRequest("https://app/callback", "n",
+		ClaimRequest{Required: []string{"email", "age_over_21"}, Optional: []string{"handle"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only a current claim counts, and only the domains with a valid signature
+// are its signers.
+func TestTCPClient_VerifyClaims(t *testing.T) {
+	t.Parallel()
+	srv := startFakeRP(t, func(req *transport.RpcRequest) transport.HandlerOutcome {
+		in, err := rpapi.DecodeRpVerifyClaimsRequest(req.Payload)
+		if err != nil || req.Op != "verify-claims" || in.SubjectDomain != "idp.example" || in.UserId != "u1" || len(in.Claims) != 2 {
+			return transport.Transport(transport.StatusInternal, "unexpected request")
+		}
+		b, err := rpapi.EncodeRpVerifyClaimsResponse(rpapi.RpVerifyClaimsResponse{Checks: []rpapi.ClaimCheck{
+			{ClaimId: "c1", ClaimType: "email", ClaimStatus: rpapi.ClaimCheckStatusValid, SigningDomains: []rpapi.DomainSignatureCheck{
+				{Domain: "IDP.example", Status: rpapi.ClaimCheckStatusValid},
+				{Domain: "gov.example", Status: rpapi.ClaimCheckStatusExpired},
+			}},
+			{ClaimId: "c2", ClaimType: "age_over_21", ClaimStatus: rpapi.ClaimCheckStatusExpired, SigningDomains: []rpapi.DomainSignatureCheck{
+				{Domain: "gov.example", Status: rpapi.ClaimCheckStatusValid},
+			}},
+		}})
+		if err != nil {
+			return transport.Transport(transport.StatusInternal, err.Error())
+		}
+		return transport.Reply("RpVerifyClaimsResponse", b)
+	})
+	claim := func(id, claimType, value string) Claim {
+		return Claim{signed: rpapi.Claim{ClaimId: id, UserId: "u1", ClaimType: claimType, ClaimValue: []byte(value)}}
+	}
+	got, err := srv.client(t).VerifyClaims("idp.example", "u1", []Claim{claim("c1", "email", "a@b.example"), claim("c2", "age_over_21", "true")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []VerifiedClaim{{Type: "email", Value: "a@b.example", Signers: []string{"idp.example"}}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("VerifyClaims = %+v, want %+v", got, want)
 	}
 }
 
@@ -208,7 +265,7 @@ func TestTCPClient_RefusesUnprovenServer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = c.SignRequest("cb", "n")
+			_, err = c.SignRequest("cb", "n", ClaimRequest{})
 			var refused *regularrp.ChannelBindingError
 			if !errors.As(err, &refused) {
 				t.Fatalf("err = %v, want a ChannelBindingError", err)
@@ -241,11 +298,11 @@ func TestTCPClient_DiscoversFromDNSOnEachCall(t *testing.T) {
 		}
 		return nil, errors.New("unexpected lookup " + name)
 	}
-	if _, err := c.SignRequest("cb", "n"); err == nil {
+	if _, err := c.SignRequest("cb", "n", ClaimRequest{}); err == nil {
 		t.Fatal("accepted a key that DNS does not publish")
 	}
 	published = "00 fp=" + srv.fingerprint()
-	if _, err := c.SignRequest("cb", "n"); err != nil {
+	if _, err := c.SignRequest("cb", "n", ClaimRequest{}); err != nil {
 		t.Fatalf("after the DNS change: %v", err)
 	}
 }
@@ -274,7 +331,7 @@ type fakeRP struct {
 func (s *fakeRP) fingerprint() string { return regularrp.Fingerprint(s.pub.Bytes()) }
 
 func (s *fakeRP) config() TCPConfig {
-	return TCPConfig{Domain: testDomain, APIBase: "https://idp.example", APIKey: "secret-key", Addr: s.addr, Fingerprints: []string{s.fingerprint()}}
+	return TCPConfig{Domain: testDomain, APIKey: "secret-key", Addr: s.addr, Fingerprints: []string{s.fingerprint()}}
 }
 
 func (s *fakeRP) client(t *testing.T) *TCPClient {

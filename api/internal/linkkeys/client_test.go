@@ -68,7 +68,7 @@ func TestSignRequest_HappyPath(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := newTestClient(srv).SignRequest("https://app/callback", "nonce-1")
+	got, err := newTestClient(srv).SignRequest("https://app/callback", "nonce-1", ClaimRequest{})
 	if err != nil {
 		t.Fatalf("SignRequest: %v", err)
 	}

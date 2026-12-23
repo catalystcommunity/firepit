@@ -1,0 +1,31 @@
+.access-admin .settings-list li > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.access-admin .settings-list small {
+  color: var(--text-muted);
+}
+
+.access-admin .settings-toggle {
+  flex-direction: row;
+  align-items: center;
+}
+
+.access-admin .settings-toggle input {
+  min-width: 0;
+}
+
+.access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.access-actions .danger-button {
+  color: var(--danger);
+}

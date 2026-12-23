@@ -83,6 +83,7 @@ func TestServerEndToEnd(t *testing.T) {
 		Read:         csilservices.NewReadService(st),
 		Notification: csilservices.NewNotificationService(st),
 		Integration:  csilservices.NewIntegrationService(st),
+		Access:       csilservices.NewAccessService(st),
 	}
 	srv := server.New(cfg, st, svcs, notify.Noop{})
 

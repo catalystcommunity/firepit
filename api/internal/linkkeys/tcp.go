@@ -37,7 +37,6 @@ const defaultRequestTimeout = 15 * time.Second
 // _linkkeys TXT records linkkeys publishes.
 type TCPConfig struct {
 	Domain         string        // domain the server must prove; DNS discovery root
-	APIBase        string        // IDP https API base (userinfo-fetch api_base; self-call detection)
 	APIKey         string        // RP API key, presented in the envelope auth field
 	Addr           string        // optional host:port override (else DNS-discovered)
 	Fingerprints   []string      // optional pinned domain signing key fingerprints (else DNS-discovered)
@@ -62,12 +61,21 @@ type UserInfo struct {
 	Claims      []Claim
 }
 
-// Claim is one released claim. We decode the addressable fields; signatures and
-// other metadata on the wire are ignored.
+// Claim is one released claim. The value is only what the identity provider
+// sent; use VerifyClaims to learn who signed it.
 type Claim struct {
 	ClaimID    string
 	ClaimType  string
 	ClaimValue []byte
+	signed     rpapi.Claim // the claim as received, with its signatures
+}
+
+// VerifiedClaim is a current claim and the domains whose signatures on it are
+// valid. A domain with a bad signature is not in Signers.
+type VerifiedClaim struct {
+	Type    string
+	Value   string
+	Signers []string
 }
 
 // ClaimValues flattens the released claims into a claim_type → value map. Claim
@@ -114,6 +122,15 @@ func NewTCPClient(cfg TCPConfig) (*TCPClient, error) {
 
 // rp builds the generated Rp client for one call.
 func (c *TCPClient) rp() (*rpapi.RpClient, error) {
+	transport, err := c.transport()
+	if err != nil {
+		return nil, err
+	}
+	return rpapi.NewRpClient(transport), nil
+}
+
+// transport builds the authenticated transport for one call.
+func (c *TCPClient) transport() (*regularrp.PinnedRpcTransport, error) {
 	addr, fingerprints := c.cfg.Addr, c.cfg.Fingerprints
 	var err error
 	if addr == "" {
@@ -137,7 +154,7 @@ func (c *TCPClient) rp() (*rpapi.RpClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("linkkeys tcp: %w", err)
 	}
-	return rpapi.NewRpClient(transport), nil
+	return transport, nil
 }
 
 // callError names the failed operation and shows the RP's own refusal text.
@@ -150,17 +167,41 @@ func callError(op string, err error) error {
 }
 
 // SignRequest asks the RP to sign an AuthRequest bound to callbackURL + nonce.
-// LinkKeys takes the application identity from the authenticated account.
-func (c *TCPClient) SignRequest(callbackURL, nonce string) (string, error) {
+// LinkKeys takes the application identity from the authenticated account. The
+// consent screen of the user's identity provider shows the claim types.
+func (c *TCPClient) SignRequest(callbackURL, nonce string, claims ClaimRequest) (string, error) {
 	rp, err := c.rp()
 	if err != nil {
 		return "", err
 	}
-	out, err := rp.SignRequest(context.Background(), rpapi.RpSignRequest{CallbackUrl: callbackURL, Nonce: nonce})
+	out, err := rp.SignRequest(context.Background(), rpapi.RpSignRequest{
+		CallbackUrl: callbackURL,
+		Nonce:       nonce,
+		RequestedClaims: &rpapi.ClaimRequest{
+			Required: requestedClaims(claims.Required),
+			Optional: requestedClaims(claims.Optional),
+		},
+	})
 	if err != nil {
 		return "", callError("sign-request", err)
 	}
 	return out.SignedRequest, nil
+}
+
+func requestedClaims(types []string) []rpapi.RequestedClaim {
+	out := make([]rpapi.RequestedClaim, 0, len(types))
+	for _, t := range types {
+		// The datatype is advice for the consent screen only.
+		datatype := rpapi.ClaimValueTypeText
+		switch {
+		case t == "email":
+			datatype = rpapi.ClaimValueTypeEmail
+		case strings.HasSuffix(t, "_verified"), strings.HasPrefix(t, "age_over_"):
+			datatype = rpapi.ClaimValueTypeBool
+		}
+		out = append(out, rpapi.RequestedClaim{ClaimType: t, Datatype: datatype})
+	}
+	return out
 }
 
 // DecryptToken decrypts the encrypted_token the IDP returns to the callback.
@@ -209,25 +250,59 @@ func (c *TCPClient) VerifyAssertion(signedAssertion, expectedDomain string) (*As
 
 // FetchUserInfo redeems a signed assertion token for the full UserInfo (display
 // name + released claims). domain is the user's identity domain (the assertion
-// domain); it lets linkkeys resolve the home IDP's tcp endpoint. The RP proves
-// its own domain to the IDP — we only present our API key.
-func (c *TCPClient) FetchUserInfo(token, domain string) (*UserInfo, error) {
-	if domain == "" {
-		domain = c.cfg.Domain
-	}
+// domain); it lets linkkeys resolve the home IDP's tcp endpoint. apiBase is the
+// https base of that same IDP: the RP compares it with its own host to find out
+// if it is the IDP itself. The RP proves its own domain to the IDP — we only
+// present our API key.
+func (c *TCPClient) FetchUserInfo(token, domain, apiBase string) (*UserInfo, error) {
 	rp, err := c.rp()
 	if err != nil {
 		return nil, err
 	}
-	out, err := rp.UserinfoFetch(context.Background(), rpapi.RpUserInfoRequest{Token: token, ApiBase: c.cfg.APIBase, Domain: domain})
+	out, err := rp.UserinfoFetch(context.Background(), rpapi.RpUserInfoRequest{Token: token, ApiBase: apiBase, Domain: domain})
 	if err != nil {
 		return nil, callError("userinfo-fetch", err)
 	}
 	info := &UserInfo{UserID: out.UserId, Domain: out.Domain, DisplayName: out.DisplayName}
 	for _, claim := range out.Claims {
-		info.Claims = append(info.Claims, Claim{ClaimID: claim.ClaimId, ClaimType: claim.ClaimType, ClaimValue: claim.ClaimValue})
+		info.Claims = append(info.Claims, Claim{ClaimID: claim.ClaimId, ClaimType: claim.ClaimType, ClaimValue: claim.ClaimValue, signed: claim})
 	}
 	return info, nil
+}
+
+// VerifyClaims asks the RP to check the signatures on claims about
+// userID@domain (take both from the verified assertion). It returns only the
+// claims that are current, each with the domains that validly signed it.
+func (c *TCPClient) VerifyClaims(domain, userID string, claims []Claim) ([]VerifiedClaim, error) {
+	if len(claims) == 0 {
+		return nil, nil
+	}
+	transport, err := c.transport()
+	if err != nil {
+		return nil, err
+	}
+	signed := make([]rpapi.Claim, len(claims))
+	for i, claim := range claims {
+		signed[i] = claim.signed
+	}
+	checks, err := regularrp.VerifyClaims(context.Background(), transport, domain, userID, signed)
+	if err != nil {
+		return nil, callError("verify-claims", err)
+	}
+	var out []VerifiedClaim
+	for i, check := range checks {
+		if check.ClaimStatus != rpapi.ClaimCheckStatusValid {
+			continue
+		}
+		verified := VerifiedClaim{Type: signed[i].ClaimType, Value: string(signed[i].ClaimValue)}
+		for _, signer := range check.SigningDomains {
+			if signer.Status == rpapi.ClaimCheckStatusValid {
+				verified.Signers = append(verified.Signers, strings.ToLower(signer.Domain))
+			}
+		}
+		out = append(out, verified)
+	}
+	return out, nil
 }
 
 // discoverEndpoint reads _linkkeys_apis.<domain> TXT and returns the tcp=

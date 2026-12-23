@@ -23,6 +23,7 @@ import (
 	"github.com/catalystcommunity/firepit/api/internal/config"
 	"github.com/catalystcommunity/firepit/api/internal/csil"
 	"github.com/catalystcommunity/firepit/api/internal/csilservices"
+	"github.com/catalystcommunity/firepit/api/internal/linkkeys"
 	"github.com/catalystcommunity/firepit/api/internal/notify"
 	"github.com/catalystcommunity/firepit/api/internal/server"
 	"github.com/catalystcommunity/firepit/api/internal/store"
@@ -109,6 +110,7 @@ func TestAuthLoginFlow(t *testing.T) {
 		Read:         csilservices.NewReadService(st),
 		Notification: csilservices.NewNotificationService(st),
 		Integration:  csilservices.NewIntegrationService(st),
+		Access:       csilservices.NewAccessService(st),
 	}
 	srv := server.New(cfg, st, svcs, notify.Noop{})
 	ts := httptest.NewServer(srv.Handler())
@@ -153,12 +155,17 @@ func TestAuthLoginFlow(t *testing.T) {
 	// callback issues the raw POST /auth/callback request (no automatic
 	// cookie jar — the response's Set-Cookie header, if any, is returned
 	// directly so each subtest controls exactly how it's reused).
-	callback := func(t *testing.T, encryptedToken string) *http.Response {
+	callbackFor := func(t *testing.T, domain, encryptedToken string) *http.Response {
 		t.Helper()
-		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback", url.Values{"encrypted_token": {encryptedToken}})
+		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback?domain="+url.QueryEscape(domain), url.Values{"encrypted_token": {encryptedToken}})
 		require.NoError(t, err)
 		t.Cleanup(func() { resp.Body.Close() })
 		return resp
+	}
+
+	callback := func(t *testing.T, encryptedToken string) *http.Response {
+		t.Helper()
+		return callbackFor(t, idpDomain, encryptedToken)
 	}
 
 	// whoami drives AuthService.whoami, optionally presenting a raw session
@@ -279,13 +286,47 @@ func TestAuthLoginFlow(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, callback(t, "").StatusCode)
 	})
 
+	t.Run("any domain can log in, but only as itself, and a ban stops it at once", func(t *testing.T) {
+		const friend = "friends.example"
+		assertionFrom := func(domain, nonceDomain string) mockAssertion {
+			return mockAssertion{
+				verified: true, userID: "u-friend", domain: domain, audience: rpDomain,
+				nonce:     linkkeys.MintNonce([]byte(cfg.SessionNonceSecret), nonceDomain),
+				expiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), displayName: "Fay Friend",
+			}
+		}
+		rp.setAssertion("enc-friend", assertionFrom(friend, friend))
+		resp := callbackFor(t, friend, "enc-friend")
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+		token := resp.Cookies()[0].Value
+		require.Equal(t, "UserProfile", *whoami(t, token).Variant)
+
+		rp.setAssertion("enc-other-domain", assertionFrom(idpDomain, friend))
+		require.Equal(t, http.StatusUnauthorized, callbackFor(t, friend, "enc-other-domain").StatusCode)
+		rp.setAssertion("enc-other-nonce", assertionFrom(friend, idpDomain))
+		require.Equal(t, http.StatusUnauthorized, callbackFor(t, friend, "enc-other-nonce").StatusCode)
+		require.Equal(t, http.StatusBadRequest, callbackFor(t, "", "enc-friend").StatusCode)
+
+		var user store.User
+		require.NoError(t, gdb.Take(&user, "linkkeys_domain = ?", friend).Error)
+		rule := &store.DenyRule{Pattern: "u-friend@" + friend, CreatedBy: user.ID}
+		require.NoError(t, st.CreateDenyRule(ctx, rule))
+		require.Equal(t, "ServiceError", *whoami(t, token).Variant, "the open session must stop")
+		denied := callbackFor(t, friend, "enc-friend")
+		require.Equal(t, http.StatusForbidden, denied.StatusCode)
+		require.Empty(t, denied.Cookies())
+
+		require.NoError(t, st.DeleteDenyRule(ctx, rule.ID))
+		require.Equal(t, "UserProfile", *whoami(t, token).Variant)
+	})
+
 	t.Run("a GET callback from an IDP before the post-quantum release still works", func(t *testing.T) {
 		nonce := beginLogin(t)
 		rp.setAssertion("enc-token-get", mockAssertion{
 			verified: true, userID: "u-get", domain: idpDomain, audience: rpDomain, nonce: nonce,
 			expiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), displayName: "Get User",
 		})
-		resp, err := noRedirectClient.Get(ts.URL + "/auth/callback?encrypted_token=enc-token-get")
+		resp, err := noRedirectClient.Get(ts.URL + "/auth/callback?domain=" + idpDomain + "&encrypted_token=enc-token-get")
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		require.Equal(t, http.StatusSeeOther, resp.StatusCode)

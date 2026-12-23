@@ -1,11 +1,15 @@
 // FixtureStore provides realistic success and failure paths without a
 // backend. The transport owns all CBOR encoding and decoding.
 import type {
+  AccessUserPage,
+  AddDenyRuleRequest,
   AddFriendRequest,
   Board,
   BoardPage,
   Category,
   CategoryList,
+  ClaimRule,
+  ClaimRuleList,
   Comment,
   CreateBoardRequest,
   CreateCategoryRequest,
@@ -14,18 +18,23 @@ import type {
   CreatePostRequest,
   Empty,
   DeleteCategoryRequest,
+  DenyRule,
+  DenyRuleList,
   Endorsement,
   EndorsementList,
   FriendGroup,
   FriendGroupList,
   ListNotificationsRequest,
   ListPostsRequest,
+  ListUsersRequest,
   MentionGrantList,
   NotificationPage,
   Post,
   PostPage,
   RemoveFriendRequest,
   RevisionList,
+  SetAdminRequest,
+  SetClaimRuleRequest,
   Subscription,
   SubscriptionList,
   TargetRef,
@@ -84,6 +93,8 @@ export class FixtureStore {
   private readonly persistLogin: boolean;
   private loggedIn: boolean;
   private genCounter = 0;
+  private denyRules: DenyRule[] = [];
+  private claimRules: ClaimRule[] = [];
   private readonly readPostIds: Set<string>;
 
   constructor(seed: Seed = createSeed(), opts: FixtureStoreOptions = {}) {
@@ -182,6 +193,76 @@ export class FixtureStore {
     if (req.description !== undefined) board.description = req.description;
     if (req.categoryLimit !== undefined) board.categoryLimit = req.categoryLimit;
     return structuredClone(board);
+  }
+
+  // --------------------------------------------------------------- access --
+
+  private requireAdmin(): UserProfile {
+    const caller = this.requireAuth();
+    if (!caller.roles.includes("admin")) throw forbidden("instance-admin role required");
+    return caller;
+  }
+
+  /** The mock matches exact patterns only; the API also accepts "*". */
+  private isDenied(user: UserProfile): boolean {
+    return this.denyRules.some((r) => r.pattern === user.linkkeysDomain || r.pattern === `${user.id.toLowerCase()}@${user.linkkeysDomain}`);
+  }
+
+  listDenyRules(): DenyRuleList {
+    this.requireAdmin();
+    return { rules: structuredClone(this.denyRules) };
+  }
+
+  addDenyRule(req: AddDenyRuleRequest): DenyRule {
+    const caller = this.requireAdmin();
+    const pattern = req.pattern.toLowerCase();
+    if (this.denyRules.some((r) => r.pattern === pattern)) throw conflict("this pattern is already denied");
+    const rule: DenyRule = { id: this.nextId("deny"), pattern, reason: req.reason, createdBy: caller.id, createdAt: new Date() };
+    this.denyRules.unshift(rule);
+    return structuredClone(rule);
+  }
+
+  removeDenyRule(id: string): Empty {
+    this.requireAdmin();
+    this.denyRules = this.denyRules.filter((r) => r.id !== id);
+    return {};
+  }
+
+  listClaimRules(): ClaimRuleList {
+    this.requireAdmin();
+    return { rules: structuredClone(this.claimRules) };
+  }
+
+  setClaimRule(req: SetClaimRuleRequest): ClaimRule {
+    const caller = this.requireAdmin();
+    const rule: ClaimRule = { ...req, id: this.nextId("claim"), createdBy: caller.id, createdAt: new Date() };
+    this.claimRules = [...this.claimRules.filter((r) => r.claimType !== req.claimType), rule];
+    return structuredClone(rule);
+  }
+
+  removeClaimRule(id: string): Empty {
+    this.requireAdmin();
+    this.claimRules = this.claimRules.filter((r) => r.id !== id);
+    return {};
+  }
+
+  listUsers(req: ListUsersRequest): AccessUserPage {
+    const caller = this.requireAdmin();
+    const query = (req.query ?? "").toLowerCase();
+    const users = [caller, ...OTHER_USERS].filter((u) =>
+      [u.handle, u.displayName, u.linkkeysDomain].some((text) => text.toLowerCase().includes(query)),
+    );
+    return structuredClone({
+      users: users.map((profile) => ({ profile, linkkeysUserId: profile.id.toLowerCase(), denied: this.isDenied(profile) })),
+    });
+  }
+
+  setAdmin(req: SetAdminRequest): UserProfile {
+    const caller = this.requireAdmin();
+    if (req.userId === caller.id && !req.admin) throw validation("user_id", "you cannot remove your own administrator role");
+    const user = OTHER_USERS.find((u) => u.id === req.userId);
+    if (!user) throw notFound("user", "user not found");
+    return { ...user, roles: req.admin ? ["admin"] : [] };
   }
 
   // ----------------------------------------------------------- categories --

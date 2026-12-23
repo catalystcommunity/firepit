@@ -39,6 +39,7 @@ include "types/read.csil"
 include "types/notifications.csil"
 include "types/integrations.csil"
 include "types/categories.csil"
+include "types/access.csil"
 
 options {
     package: "firepit",
@@ -350,4 +351,45 @@ service IntegrationService {
     ;;; All trusted domains.
     @wire-id(5)
     list-trusted-domains: Empty -> DomainList
+}
+
+;;; Admin-only: who can sign in, and who is an administrator. Every linkkeys
+;;; identity can sign in unless a deny rule matches it or it does not meet a
+;;; claim rule.
+@wire-id(12)
+service AccessService {
+    ;;; All deny rules, newest first.
+    @wire-id(0)
+    list-deny-rules: Empty -> DenyRuleList / ServiceError,
+
+    ;;; Deny an identity or a domain pattern. Refused when the pattern
+    ;;; matches an administrator.
+    @wire-id(1)
+    add-deny-rule: AddDenyRuleRequest -> DenyRule / ServiceError,
+
+    ;;; Remove a deny rule. Idempotent.
+    @wire-id(2)
+    remove-deny-rule: DenyRuleID -> Empty / ServiceError,
+
+    ;;; All claim rules, by claim type.
+    @wire-id(3)
+    list-claim-rules: Empty -> ClaimRuleList / ServiceError,
+
+    ;;; Create or replace the rule for one claim type. This ends the sessions
+    ;;; of everyone except administrators, so that the rule applies to them.
+    @wire-id(4)
+    set-claim-rule: SetClaimRuleRequest -> ClaimRule / ServiceError,
+
+    ;;; Remove a claim rule. Idempotent.
+    @wire-id(5)
+    remove-claim-rule: ClaimRuleID -> Empty / ServiceError,
+
+    ;;; Cursor-paginated people who have an account here, newest first.
+    @wire-id(6)
+    list-users: ListUsersRequest -> AccessUserPage / ServiceError,
+
+    ;;; Grant or remove the administrator role. Administrators cannot remove
+    ;;; their own role, so there is always one.
+    @wire-id(7)
+    set-admin: SetAdminRequest -> UserProfile / ServiceError
 }
