@@ -64,8 +64,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+rpcMountPath, s.handleRPC)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.registerGithubWebhookRoutes(mux)
-	// The identity provider redirects to this HTTP-native route.
-	// the linkkeys login flow needs — see authcallback.go.
+	// The identity provider sends the browser to this HTTP-native route.
+	// POST is current; GET serves an IDP from before the post-quantum
+	// release — see authcallback.go.
+	mux.HandleFunc("POST /auth/callback", s.handleAuthCallback)
 	mux.HandleFunc("GET /auth/callback", s.handleAuthCallback)
 
 	var handler http.Handler = mux

@@ -41,9 +41,8 @@ type Config struct {
 	// or "tcp".
 	LinkkeysTransport string
 	// TCP transport knobs, used only when LinkkeysTransport == "tcp".
-	LinkkeysTCPAddr          string
-	LinkkeysTCPFingerprints  string
-	LinkkeysTCPAllowInsecure bool
+	LinkkeysTCPAddr         string
+	LinkkeysTCPFingerprints string
 	// LinkkeysIDPDomain/LinkkeysIDPURL identify the IDP the login flow
 	// redirects to (firepit.catalystsquad.com's first deployment IDP is
 	// linkkeys.todandlorna.com per PLANDOC.md §1).
@@ -51,7 +50,7 @@ type Config struct {
 	LinkkeysIDPURL    string
 
 	// AppCallbackURL is the absolute URL the IDP redirects back to after
-	// authentication — GET /auth/callback (PLANDOC.md §3, §5), NOT a SPA
+	// authentication — POST /auth/callback (PLANDOC.md §3, §5), NOT a SPA
 	// route. Passed to linkkeys' sign-request as the callback_url the signed
 	// request is bound to. Mirrors longhouse's LONGHOUSE_APP_CALLBACK_URL,
 	// renamed to firepit's own prefix.
@@ -59,7 +58,7 @@ type Config struct {
 	// SessionNonceSecret HMAC-signs/verifies the self-verifying login nonce
 	// that round-trips through the RP+IDP inside the assertion (see
 	// api/internal/linkkeys/nonce.go) — the mechanism AuthService.begin-login
-	// and GET /auth/callback use in place of longhouse's LONGHOUSE_JWT_SECRET
+	// and /auth/callback use in place of longhouse's LONGHOUSE_JWT_SECRET
 	// (which also signed longhouse's bearer tokens; firepit's sessions are
 	// opaque random tokens hashed into `sessions.token_hash`, not JWTs, so
 	// this secret's only job is the nonce). If unset, Load generates a random
@@ -69,7 +68,7 @@ type Config struct {
 	// restart-heavy deployment MUST set FIREPIT_SESSION_NONCE_SECRET
 	// explicitly or logins will intermittently fail nonce verification.
 	SessionNonceSecret string
-	// PostLoginRedirectURL is where GET /auth/callback sends the browser
+	// PostLoginRedirectURL is where /auth/callback sends the browser
 	// after it creates a session cookie.
 	PostLoginRedirectURL string
 }
@@ -90,7 +89,6 @@ func Load() Config {
 		LinkkeysTransport:            getEnvOrDefault("FIREPIT_LINKKEYS_TRANSPORT", "http"),
 		LinkkeysTCPAddr:              getEnvOrDefault("FIREPIT_LINKKEYS_TCP_ADDR", ""),
 		LinkkeysTCPFingerprints:      getEnvOrDefault("FIREPIT_LINKKEYS_TCP_FINGERPRINTS", ""),
-		LinkkeysTCPAllowInsecure:     getEnvAsBoolOrDefault("FIREPIT_LINKKEYS_TCP_ALLOW_INSECURE", false),
 		LinkkeysIDPDomain:            getEnvOrDefault("FIREPIT_LINKKEYS_IDP_DOMAIN", ""),
 		LinkkeysIDPURL:               getEnvOrDefault("FIREPIT_LINKKEYS_IDP_URL", ""),
 

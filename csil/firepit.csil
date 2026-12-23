@@ -50,7 +50,7 @@ options {
 ;;; Login via linkkeys (`user@domain` identity) and session lifecycle. See
 ;;; PLANDOC.md §3 for the full begin-login -> IDP -> /auth/callback ->
 ;;; session-cookie flow; only begin-login/logout/whoami ride CSIL-RPC, the
-;;; callback itself is an HTTP-native route (`GET /auth/callback`) outside
+;;; callback itself is an HTTP-native route (`POST /auth/callback`) outside
 ;;; this schema.
 @wire-id(1)
 service AuthService {

@@ -62,7 +62,7 @@ In Firepit, run `./tools.sh gen` after you edit `csil/`.
         │ CBOR                            │ CBOR
         ▼                                 ▼
   POST /csil/v1/rpc  ─────────  firepit-api (Go)
-  GET  /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
+  POST /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
   POST /webhooks/github              │  ├── internal/linkkeys (RP client, ported from longhouse)
   GET  /healthz                      │  ├── internal/notify   (fan-out on write)
                                      │  └── internal/github   (webhook → system posts)

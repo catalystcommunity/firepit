@@ -354,7 +354,7 @@ func TestFirepitEndToEnd(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	// noRedirectClient never follows GET /auth/callback's 302 — the test
+	// noRedirectClient never follows /auth/callback's redirect — the test
 	// needs to see the redirect response itself (status + Set-Cookie), not
 	// whatever page it points at.
 	noRedirectClient := &http.Client{
@@ -370,7 +370,8 @@ func TestFirepitEndToEnd(t *testing.T) {
 		beginResp := mustRPC(t, ts, "", "auth", "begin-login",
 			csil.BeginLoginRequest{Domain: idpDomain},
 			csil.EncodeBeginLoginRequest, csil.DecodeBeginLoginResponse)
-		require.Contains(t, beginResp.RedirectUrl, "https://idp.example/auth/authorize?signed_request=")
+		require.Equal(t, "https://idp.example/auth/authorize", beginResp.RedirectUrl)
+		require.NotNil(t, beginResp.SignedRequest)
 		nonce := rp.takeLastNonce(t)
 
 		rp.setAssertion(encToken, mockAssertion{
@@ -383,10 +384,10 @@ func TestFirepitEndToEnd(t *testing.T) {
 			displayName: displayName,
 		})
 
-		resp, err := noRedirectClient.Get(ts.URL + "/auth/callback?" + url.Values{"encrypted_token": {encToken}}.Encode())
+		resp, err := noRedirectClient.PostForm(ts.URL+"/auth/callback", url.Values{"encrypted_token": {encToken}})
 		require.NoError(t, err)
 		defer resp.Body.Close()
-		require.Equal(t, http.StatusFound, resp.StatusCode, "expected a redirect on successful login")
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode, "expected a redirect on successful login")
 
 		for _, c := range resp.Cookies() {
 			if c.Name == server.SessionCookieName {

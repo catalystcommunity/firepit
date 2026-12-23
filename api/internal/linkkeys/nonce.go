@@ -12,7 +12,7 @@ import (
 
 // Login nonces are self-verifying: they carry their own expiry and an HMAC,
 // so the server keeps NO server-side state between AuthService.begin-login
-// and GET /auth/callback. We mint a nonce, the RP binds it into the signed
+// and POST /auth/callback. We mint a nonce, the RP binds it into the signed
 // request, the IDP echoes it back inside the assertion, and the callback
 // re-checks the HMAC + expiry.
 //

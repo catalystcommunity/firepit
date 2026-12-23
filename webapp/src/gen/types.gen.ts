@@ -174,14 +174,20 @@ export interface BeginLoginRequest {
 }
 
 /**
- * Where the SPA should navigate the browser to continue the login flow.
- * The signed request in this URL contains the self-verifying nonce.
+ * Where the SPA should send the browser to continue the login flow.
  */
 export interface BeginLoginResponse {
   /**
    * Absolute URL of the identity provider's login page.
    */
   redirectUrl: string;
+  /**
+   * The signed request, which contains the self-verifying nonce. When
+   * present, send the browser to redirect_url with a form POST that has
+   * this value in the `signed_request` field: it is too large for a URL.
+   * When absent, navigate to redirect_url.
+   */
+  signedRequest?: string;
 }
 
 /**

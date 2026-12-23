@@ -85,7 +85,7 @@ conventional commits + semantic-release, `tools.sh` task runner (not Make), `CLA
         │ CBOR                            │ CBOR
         ▼                                 ▼
   POST /csil/v1/rpc  ─────────  firepit-api (Go)
-  GET  /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
+  POST /auth/callback                │  ├── csilservices/*  (generated interfaces, hand impl)
   POST /webhooks/github              │  ├── internal/linkkeys (RP client, ported from longhouse)
   GET  /healthz                      │  ├── internal/notify   (fan-out on write)
                                      │  └── internal/github   (webhook → system posts)
@@ -103,7 +103,7 @@ conventional commits + semantic-release, `tools.sh` task runner (not Make), `CLA
 - **The CSIL schema is the contract** — it's what makes the parallel task breakdown below
   safe, and what makes "multiple frontends" cheap later.
 - Auth flow (longhouse pattern): SPA → `AuthService.begin-login` → backend `sign-request`
-  with a self-verifying nonce → redirect to the user's IDP → `GET /auth/callback` →
+  with a self-verifying nonce → redirect to the user's IDP → `POST /auth/callback` →
   `decrypt-token` → `verify-assertion` → `userinfo-fetch` → upsert `users` row → mint our
   own session cookie. Sessions are firepit's; linkkeys only verifies identity.
 
@@ -298,7 +298,7 @@ service IntegrationService {                                   ;; admin
 }
 ```
 
-HTTP-native (outside CSIL): `GET /auth/callback`, `POST /webhooks/github` (HMAC-SHA256,
+HTTP-native (outside CSIL): `POST /auth/callback`, `POST /webhooks/github` (HMAC-SHA256,
 reactorcide's verification pattern), `GET /healthz`.
 
 ---

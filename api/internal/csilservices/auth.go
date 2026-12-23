@@ -2,7 +2,6 @@ package csilservices
 
 import (
 	"context"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -20,10 +19,10 @@ import (
 // use the same RP settings and nonce settings:
 //
 //   - authService.BeginLogin below (the CSIL op: sign-request, mint the
-//     self-verifying login nonce, return the IDP redirect URL).
+//     self-verifying login nonce, return the IDP form target and fields).
 //   - CompleteLogin (called from the one HTTP-native, non-CSIL route this
-//     flow needs: server/authcallback.go's GET /auth/callback — the IDP can
-//     only redirect a plain browser GET, which can't be a CSIL-RPC POST).
+//     flow needs: server/authcallback.go's POST /auth/callback — the IDP
+//     sends the browser there with a form, which can't be a CSIL-RPC call).
 //
 // Both use BuildPKIClient and NewLoginOptions.
 //
@@ -96,7 +95,7 @@ func NewLoginOptions(cfg config.Config) LoginOptions {
 // canonical CSIL-RPC over TCP (linkkeys.TCPClient, additionally satisfying
 // UserInfoFetcher); "http" (default) speaks the legacy JSON PKI sidecar
 // (linkkeys.Client). Both satisfy PKIClient. Exported so
-// server/authcallback.go's GET /auth/callback builds the identical client
+// server/authcallback.go's /auth/callback builds the identical client
 // NewAuthService's BeginLogin uses, without duplicating this selection
 // logic (mirrors longhouse's cmd/serve.go buildPKIClient, relocated here
 // since firepit has no equivalent per-binary wiring file for it to live in
@@ -117,7 +116,6 @@ func BuildPKIClient(cfg config.Config) PKIClient {
 			APIKey:       cfg.LinkkeysPKIAPIKey,
 			Addr:         cfg.LinkkeysTCPAddr,
 			Fingerprints: fps,
-			Insecure:     cfg.LinkkeysTCPAllowInsecure,
 		})
 		if err != nil {
 			log.WithError(err).Error("linkkeys tcp transport init failed; login will fail")
@@ -145,7 +143,9 @@ func NewAuthService(st *store.Store, cfg config.Config) csil.AuthService {
 
 // BeginLogin starts a login: mints a self-verifying nonce, asks the RP to
 // sign an auth request bound to it, and returns the IDP URL the SPA should
-// navigate the browser to next (PLANDOC.md §3).
+// send the browser to next (PLANDOC.md §3). The signed request is a form
+// field, not a query parameter: post-quantum signatures are too large for
+// a URL.
 func (s *authService) BeginLogin(_ context.Context, req csil.BeginLoginRequest) (csil.BeginLoginResponse, error) {
 	if s.pki == nil {
 		return csil.BeginLoginResponse{}, Internal("linkkeys RP is not configured")
@@ -171,10 +171,10 @@ func (s *authService) BeginLogin(_ context.Context, req csil.BeginLoginRequest) 
 		return csil.BeginLoginResponse{}, Internal("could not reach identity service")
 	}
 
-	q := url.Values{}
-	q.Set("signed_request", signedRequest)
-	redirectURL := strings.TrimRight(s.idpURL, "/") + "/auth/authorize?" + q.Encode()
-	return csil.BeginLoginResponse{RedirectUrl: redirectURL}, nil
+	return csil.BeginLoginResponse{
+		RedirectUrl:   strings.TrimRight(s.idpURL, "/") + "/auth/authorize",
+		SignedRequest: &signedRequest,
+	}, nil
 }
 
 // Logout deletes exactly the session the caller's cookie names (never every
@@ -207,7 +207,7 @@ func (s *authService) Whoami(ctx context.Context, _ csil.Empty) (csil.UserProfil
 	}, nil
 }
 
-// CompleteLoginResult is what a successful GET /auth/callback round-trip
+// CompleteLoginResult is what a successful /auth/callback round-trip
 // produces.
 type CompleteLoginResult struct {
 	User     *store.User

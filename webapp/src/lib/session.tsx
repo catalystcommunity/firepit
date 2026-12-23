@@ -27,7 +27,7 @@ export interface SessionContextValue {
   loading: Accessor<boolean>;
   /** Set only for an *unexpected* whoami failure — never for "no session". */
   error: Accessor<string | null>;
-  /** Begin login for a linkkeys domain: begin-login, then navigate the browser to the returned IDP URL. */
+  /** Begin login for a linkkeys domain: begin-login, then send the browser to the returned IDP URL. */
   login(domain: string): Promise<void>;
   /** Clear the session cookie server-side and reset local state. */
   logout(): Promise<void>;
@@ -60,12 +60,25 @@ export const SessionProvider: ParentComponent = (props) => {
 
   const login = async (domain: string): Promise<void> => {
     const resp = await api.auth.beginLogin({ domain });
-    // A real login leaves the SPA entirely (302 to the linkkeys IDP, which
-    // eventually lands back on GET /auth/callback) — this never returns in
+    // A real login leaves the SPA entirely (form POST to the linkkeys IDP,
+    // which eventually posts back to /auth/callback) — this never returns in
     // practice. Guarded for non-browser test environments.
-    if (typeof window !== "undefined") {
+    if (typeof window === "undefined") return;
+    if (resp.signedRequest === undefined) {
       window.location.href = resp.redirectUrl;
+      return;
     }
+    // Post-quantum signed requests are too large for a URL query.
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = resp.redirectUrl;
+    const field = document.createElement("input");
+    field.type = "hidden";
+    field.name = "signed_request";
+    field.value = resp.signedRequest;
+    form.append(field);
+    document.body.append(form);
+    form.submit();
   };
 
   const logout = async (): Promise<void> => {
